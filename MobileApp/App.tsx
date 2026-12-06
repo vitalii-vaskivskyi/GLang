@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { StatusBar } from "expo-status-bar";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -74,6 +74,12 @@ export default function App() {
   const [items, setItems] = useState<SavedWord[]>([]);
   const [category, setCategory] = useState<"en" | "pl">("en");
   const [search, setSearch] = useState("");
+  const [pageTitles, setPageTitles] = useState<string[]>([]);
+  const [selectedPageTitle, setSelectedPageTitle] = useState("");
+  const [showPageTitleFilter, setShowPageTitleFilter] = useState(false);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -111,35 +117,56 @@ export default function App() {
       const timeout = setTimeout(() => controller.abort(), 15000);
       let response: Response;
       try {
-        response = await fetch(`${base}/api/saved-words`, { signal: controller.signal });
+        const params = new URLSearchParams({ page: String(page), pageSize: "30", search: search.trim(), sourceLanguage: category });
+        if (selectedPageTitle) params.set("pageTitle", selectedPageTitle);
+        response = await fetch(`${base}/api/saved-words?${params}`, { signal: controller.signal });
       } finally {
         clearTimeout(timeout);
       }
       if (!response.ok) throw new Error(`Server returned ${response.status}.`);
       const data: unknown = await response.json();
-      if (!Array.isArray(data)) throw new Error("The server returned an unexpected response.");
-      setItems(data as SavedWord[]);
+      if (!data || typeof data !== "object" || !("items" in data) || !Array.isArray(data.items))
+        throw new Error("The server returned an unexpected response.");
+      const result = data as { items: SavedWord[]; totalPages: number; totalCount: number };
+      setItems(result.items);
+      setTotalPages(result.totalPages);
+      setTotalCount(result.totalCount);
+      if (page > result.totalPages) setPage(result.totalPages);
     } catch (loadError) {
       setError(errorMessage(loadError));
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [apiUrl]);
+  }, [apiUrl, category, search, page, selectedPageTitle]);
 
   useEffect(() => {
     void loadWords();
   }, [loadWords]);
 
-  const visibleItems = useMemo(() => {
-    const needle = search.trim().toLocaleLowerCase();
-    return items.filter((item) => {
-      if ((item.sourceLanguage || "en") !== category) return false;
-      if (!needle) return true;
-      return [item.word, item.translation, item.context, item.pageTitle, item.url]
-        .some((value) => value?.toLocaleLowerCase().includes(needle));
-    });
-  }, [items, search, category]);
+  useEffect(() => {
+    let active = true;
+    const loadPageTitles = async () => {
+      try {
+        const params = new URLSearchParams({ sourceLanguage: category });
+        const response = await fetch(`${normalizeBaseUrl(apiUrl)}/api/saved-words/page-titles?${params}`);
+        if (!response.ok) throw new Error(`Server returned ${response.status}.`);
+        const data: unknown = await response.json();
+        if (!Array.isArray(data) || data.some((title) => typeof title !== "string"))
+          throw new Error("The server returned an unexpected page title list.");
+        if (active) {
+          setPageTitles(data as string[]);
+          if (selectedPageTitle && !data.includes(selectedPageTitle)) setSelectedPageTitle("");
+        }
+      } catch (loadError) {
+        if (active) setError(errorMessage(loadError));
+      }
+    };
+    void loadPageTitles();
+    return () => { active = false; };
+  }, [apiUrl, category, selectedPageTitle]);
+
+  const visibleItems = items;
 
   const saveServerAddress = async () => {
     const normalized = normalizeBaseUrl(urlDraft);
@@ -340,7 +367,7 @@ export default function App() {
 
           <View style={styles.statsRow}>
             <View>
-              <Text style={styles.count}>{loading ? "—" : visibleItems.length}</Text>
+              <Text style={styles.count}>{loading ? "—" : totalCount}</Text>
               <Text style={styles.countLabel}>{search.trim() ? "MATCHING WORDS" : "WORDS COLLECTED"}</Text>
             </View>
             <View style={styles.statDivider} />
@@ -350,28 +377,40 @@ export default function App() {
           <View style={styles.categoryTabs}>
             {(["en", "pl"] as const).map((language) => {
               const active = category === language;
-              const languageCount = items.filter((item) => (item.sourceLanguage || "en") === language).length;
               return (
                 <Pressable
                   key={language}
                   accessibilityRole="button"
                   accessibilityState={{ selected: active }}
-                  onPress={() => setCategory(language)}
+                  onPress={() => { setCategory(language); setSelectedPageTitle(""); setPage(1); }}
                   style={({ pressed }) => [styles.categoryTab, active && styles.categoryTabActive, pressed && styles.pressed]}
                 >
                   <Text style={[styles.categoryTabText, active && styles.categoryTabTextActive]}>
-                    {language === "en" ? "English" : "Polish"} · {languageCount}
+                    {language === "en" ? "English" : "Polish"}
                   </Text>
                 </Pressable>
               );
             })}
           </View>
 
+          <View style={styles.pageTitleFilterWrap}>
+            <Text style={styles.filterLabel}>FILTER BY PAGE TITLE</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Page title filter: ${selectedPageTitle || "All page titles"}`}
+              onPress={() => setShowPageTitleFilter(true)}
+              style={({ pressed }) => [styles.pageTitleFilter, pressed && styles.pressed]}
+            >
+              <Text numberOfLines={1} style={styles.pageTitleFilterText}>{selectedPageTitle || "All page titles"}</Text>
+              <Text style={styles.pageTitleFilterArrow}>v</Text>
+            </Pressable>
+          </View>
+
           <View style={styles.searchBox}>
             <Text style={styles.searchIcon}>⌕</Text>
             <TextInput
               value={search}
-              onChangeText={setSearch}
+              onChangeText={(value) => { setSearch(value); setPage(1); }}
               placeholder="Search words, translations, sources..."
               placeholderTextColor={colors.placeholder}
               style={styles.searchInput}
@@ -423,7 +462,20 @@ export default function App() {
 
             </View>
           }
-          ListFooterComponent={<Text style={styles.footer}>Pull down to refresh  ·  Tap a source to jump back in</Text>}
+          ListFooterComponent={(
+            <View style={styles.listFooter}>
+              <View style={styles.paginationRow}>
+                <Pressable disabled={page <= 1} onPress={() => setPage((current) => Math.max(1, current - 1))} style={({ pressed }) => [styles.pageButton, page <= 1 && styles.pageButtonDisabled, pressed && styles.pressed]}>
+                  <Text style={styles.pageButtonText}>Previous</Text>
+                </Pressable>
+                <Text style={styles.pageLabel}>Page {page} of {totalPages}</Text>
+                <Pressable disabled={page >= totalPages} onPress={() => setPage((current) => Math.min(totalPages, current + 1))} style={({ pressed }) => [styles.pageButton, page >= totalPages && styles.pageButtonDisabled, pressed && styles.pressed]}>
+                  <Text style={styles.pageButtonText}>Next</Text>
+                </Pressable>
+              </View>
+              <Text style={styles.footer}>Pull down to refresh · Tap a source to jump back in</Text>
+            </View>
+          )}
         />
       </View>
       <Modal
@@ -441,7 +493,7 @@ export default function App() {
                   <Text style={styles.modalTitle}>{editMode ? "Edit entry" : selectedWord.word}</Text>
                 </View>
                 <Pressable accessibilityRole="button" accessibilityLabel="Close" style={styles.modalClose} onPress={() => setSelectedWord(null)}>
-                  <Text style={styles.modalCloseText}>×</Text>
+                  <Text style={styles.modalCloseText}>x</Text>
                 </Pressable>
               </View>
 
@@ -550,6 +602,41 @@ export default function App() {
           ) : null}
         </KeyboardAvoidingView>
       </Modal>
+      <Modal
+        visible={showPageTitleFilter}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowPageTitleFilter(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setShowPageTitleFilter(false)} />
+          <View style={[styles.modalCard, styles.pageTitleModal]}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Filter by page title</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Close filter" style={styles.modalClose} onPress={() => setShowPageTitleFilter(false)}>
+                <Text style={styles.modalCloseText}>x</Text>
+              </Pressable>
+            </View>
+            <ScrollView style={styles.pageTitleOptions}>
+              {["", ...pageTitles].map((title, index) => {
+                const selected = title === selectedPageTitle;
+                return (
+                  <Pressable
+                    key={title || `all-${index}`}
+                    onPress={() => { setSelectedPageTitle(title); setPage(1); setShowPageTitleFilter(false); }}
+                    style={({ pressed }) => [styles.pageTitleOption, selected && styles.pageTitleOptionSelected, pressed && styles.pressed]}
+                  >
+                    <Text style={[styles.pageTitleOptionText, selected && styles.pageTitleOptionTextSelected]}>
+                      {title || "All page titles"}
+                    </Text>
+                    {selected ? <Text style={styles.pageTitleCheck}>Selected</Text> : null}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
       <NativeStatusBar barStyle="dark-content" />
     </SafeAreaView>
   );
@@ -606,6 +693,24 @@ const styles = StyleSheet.create({
   categoryTabActive: { backgroundColor: colors.accentLight, borderColor: colors.accent },
   categoryTabText: { color: colors.muted, fontSize: 12, fontWeight: "700" },
   categoryTabTextActive: { color: colors.accent },
+  pageTitleFilterWrap: { marginBottom: 13 },
+  filterLabel: { color: colors.muted, fontSize: 9, fontWeight: "800", letterSpacing: 1, marginBottom: 6 },
+  pageTitleFilter: { minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderRadius: 11, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, paddingHorizontal: 13 },
+  pageTitleFilterText: { flex: 1, color: colors.ink, fontSize: 12, fontWeight: "600" },
+  pageTitleFilterArrow: { color: colors.muted, fontSize: 21, marginLeft: 8 },
+  pageTitleModal: { maxHeight: "75%" },
+  pageTitleOptions: { flexGrow: 0 },
+  pageTitleOption: { minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderBottomWidth: 1, borderBottomColor: colors.line, paddingHorizontal: 8 },
+  pageTitleOptionSelected: { backgroundColor: colors.accentLight },
+  pageTitleOptionText: { flex: 1, color: colors.ink, fontSize: 13 },
+  pageTitleOptionTextSelected: { color: colors.accent, fontWeight: "700" },
+  pageTitleCheck: { color: colors.accent, fontWeight: "800", marginLeft: 8 },
+  listFooter: { paddingTop: 16, alignItems: "center" },
+  paginationRow: { width: "100%", flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 },
+  pageButton: { minWidth: 84, minHeight: 36, borderRadius: 10, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, alignItems: "center", justifyContent: "center" },
+  pageButtonDisabled: { opacity: 0.4 },
+  pageButtonText: { color: colors.accent, fontSize: 12, fontWeight: "700" },
+  pageLabel: { color: colors.muted, fontSize: 12, fontWeight: "600" },
   searchBox: { minHeight: 51, borderRadius: 14, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, flexDirection: "row", alignItems: "center", paddingHorizontal: 14, marginBottom: 16 },
   searchIcon: { color: colors.muted, fontSize: 24, lineHeight: 27, marginRight: 9 },
   searchInput: { flex: 1, minWidth: 0, color: colors.ink, fontSize: 13, paddingVertical: 12 },

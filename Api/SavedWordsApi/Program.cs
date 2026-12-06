@@ -50,6 +50,7 @@ app.MapTranslateEndpoint();
 app.MapCreateSavedWordEndpoint();
 app.MapGetSavedWordStatusEndpoint();
 app.MapListSavedWordsEndpoint();
+app.MapListSavedWordPageTitlesEndpoint();
 app.MapUpdateSavedWordEndpoint();
 app.MapDeleteSavedWordEndpoint();
 

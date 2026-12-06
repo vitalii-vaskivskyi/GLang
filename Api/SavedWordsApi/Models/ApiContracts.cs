@@ -10,6 +10,13 @@ public record TranslateResponse(string TranslatedText);
 
 public record SavedWordStatus(bool AlreadySaved, int? Id);
 
+public record PagedSavedWordsResponse(
+    IReadOnlyList<SavedWordDto> Items,
+    int Page,
+    int PageSize,
+    int TotalCount,
+    int TotalPages);
+
 public record SavedWordDto(
     int Id,
     string Word,

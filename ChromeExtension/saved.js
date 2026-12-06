@@ -3,10 +3,16 @@ const rows = document.getElementById("rows");
 const msg = document.getElementById("msg");
 const count = document.getElementById("count");
 const search = document.getElementById("search");
+const pageTitleFilter = document.getElementById("pageTitleFilter");
 const detailsDialog = document.getElementById("detailsDialog");
 const detailsContent = document.getElementById("detailsContent");
 const categoryButtons = [...document.querySelectorAll(".category-btn")];
+const previousPage = document.getElementById("previousPage");
+const nextPage = document.getElementById("nextPage");
+const pageLabel = document.getElementById("pageLabel");
 let selectedLanguage = "en";
+let page = 1;
+let totalPages = 1;
 const requestedLanguage = new URLSearchParams(location.search).get("sourceLanguage");
 if (requestedLanguage === "en" || requestedLanguage === "pl") selectedLanguage = requestedLanguage;
 categoryButtons.forEach((button) => {
@@ -176,7 +182,14 @@ async function load() {
   msg.textContent = "";
   let res;
   try {
-    res = await api("/api/saved-words?search=" + encodeURIComponent(search.value.trim()));
+    const params = new URLSearchParams({
+      search: search.value.trim(),
+      sourceLanguage: selectedLanguage,
+      page: String(page),
+      pageSize: "50",
+    });
+    if (pageTitleFilter.value) params.set("pageTitle", pageTitleFilter.value);
+    res = await api("/api/saved-words?" + params);
   } catch (e) {
     rows.textContent = "";
     count.textContent = "";
@@ -187,9 +200,18 @@ async function load() {
     msg.textContent = "Server error " + res.status;
     return;
   }
-  const allWords = await res.json();
-  const list = allWords.filter((word) => (word.sourceLanguage || "en") === selectedLanguage);
-  count.textContent = list.length + (selectedLanguage === "pl" ? " Polish saved" : " English saved");
+  const result = await res.json();
+  const list = result.items;
+  totalPages = result.totalPages;
+  if (page > totalPages) {
+    page = totalPages;
+    load();
+    return;
+  }
+  count.textContent = result.totalCount + (selectedLanguage === "pl" ? " Polish saved" : " English saved");
+  pageLabel.textContent = "Page " + page + " of " + totalPages;
+  previousPage.disabled = page <= 1;
+  nextPage.disabled = page >= totalPages;
   rows.textContent = "";
   for (const w of list) {
     const tr = document.createElement("tr");
@@ -230,16 +252,40 @@ async function load() {
   }
 }
 
+async function loadPageTitles() {
+  const params = new URLSearchParams({ sourceLanguage: selectedLanguage });
+  const response = await api("/api/saved-words/page-titles?" + params);
+  if (!response.ok) throw new Error("Could not load page title filters.");
+  const titles = await response.json();
+  const previousSelection = pageTitleFilter.value;
+  pageTitleFilter.textContent = "";
+  const allOption = document.createElement("option");
+  allOption.value = "";
+  allOption.textContent = "All page titles";
+  pageTitleFilter.append(allOption);
+  for (const title of titles) {
+    const option = document.createElement("option");
+    option.value = title;
+    option.textContent = title;
+    pageTitleFilter.append(option);
+  }
+  pageTitleFilter.value = titles.includes(previousSelection) ? previousSelection : "";
+}
+
 let timer;
 categoryButtons.forEach((button) => {
   button.addEventListener("click", () => {
     selectedLanguage = button.dataset.language;
+    page = 1;
+    pageTitleFilter.value = "";
     categoryButtons.forEach((tab) => {
       const active = tab === button;
       tab.classList.toggle("active", active);
       tab.setAttribute("aria-selected", String(active));
     });
-    load();
+    loadPageTitles().then(load).catch((error) => {
+      msg.textContent = error instanceof Error ? error.message : "Could not load page title filters.";
+    });
   });
 });
 const initialSearch = new URLSearchParams(location.search).get("search") ||
@@ -249,6 +295,13 @@ if (initialSearch) {
 }
 search.addEventListener("input", () => {
   clearTimeout(timer);
+  page = 1;
   timer = setTimeout(load, 250);
 });
-load();
+pageTitleFilter.addEventListener("change", () => { page = 1; load(); });
+previousPage.addEventListener("click", () => { if (page > 1) { page -= 1; load(); } });
+nextPage.addEventListener("click", () => { if (page < totalPages) { page += 1; load(); } });
+loadPageTitles().then(load).catch((error) => {
+  msg.textContent = error instanceof Error ? error.message : "Could not load page title filters.";
+  load();
+});

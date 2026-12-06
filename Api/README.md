@@ -27,7 +27,8 @@ language. English and Polish entries can therefore be kept separately for the sa
 
 ## Endpoints
 * `POST   /api/saved-words`  `{ "word", "translation", "context", "url", "videoTimeSeconds", "sourceLanguage": "en|pl" }` → 201 created / 200 already saved in that language for that page
-* `GET    /api/saved-words?search=`
+* `GET    /api/saved-words?page=1&pageSize=50&search=&sourceLanguage=en|pl&pageTitle=` → `{ "items", "page", "pageSize", "totalCount", "totalPages" }` (search matches word/translation; page size is capped at 100)
+* `GET    /api/saved-words/page-titles?sourceLanguage=en|pl` → distinct page titles for the language dropdown
 * `GET    /api/saved-words/status?word=&url=&sourceLanguage=en|pl`
 * `PUT    /api/saved-words/{id}`  `{ "word", "translation", "context" }` → updated entry; 409 if that word already exists for the page
 * `DELETE /api/saved-words/{id}`
