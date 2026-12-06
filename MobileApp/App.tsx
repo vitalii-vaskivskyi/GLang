@@ -1,0 +1,620 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { StatusBar } from "expo-status-bar";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Keyboard,
+  KeyboardAvoidingView,
+  Linking,
+  Modal,
+  Platform,
+  Pressable,
+  RefreshControl,
+  SafeAreaView,
+  FlatList,
+  StatusBar as NativeStatusBar,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+
+type SavedWord = {
+  id: number;
+  word: string;
+  translation: string | null;
+  pageTitle: string | null;
+  url: string;
+  videoTimeSeconds: number;
+  savedAtUtc: string;
+};
+
+const STORAGE_KEY = "dual-subs-api-url";
+const DEFAULT_API = Platform.OS === "android" ? "http://10.0.2.2:5080" : "http://localhost:5080";
+
+function normalizeBaseUrl(value: string) {
+  return value.trim().replace(/\/+$/, "");
+}
+
+function formatTime(seconds: number) {
+  const total = Math.max(0, Math.floor(seconds || 0));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  return hours
+    ? `${hours}:${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`
+    : `${minutes}:${String(secs).padStart(2, "0")}`;
+}
+
+function sourceUrl(item: SavedWord) {
+  try {
+    const url = new URL(item.url);
+    if (/(^|\.)youtube\.com$/.test(url.hostname) || url.hostname === "youtu.be") {
+      url.searchParams.set("t", `${Math.floor(item.videoTimeSeconds)}s`);
+    }
+    return url.toString();
+  } catch {
+    return item.url;
+  }
+}
+
+function errorMessage(error: unknown) {
+  if (error instanceof Error && error.message) return error.message;
+  return "Could not reach the saved words API.";
+}
+
+export default function App() {
+  const [apiUrl, setApiUrl] = useState(DEFAULT_API);
+  const [urlDraft, setUrlDraft] = useState(DEFAULT_API);
+  const [showSettings, setShowSettings] = useState(false);
+  const [items, setItems] = useState<SavedWord[]>([]);
+  const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [error, setError] = useState("");
+  const [selectedWord, setSelectedWord] = useState<SavedWord | null>(null);
+  const [editMode, setEditMode] = useState(false);
+  const [wordDraft, setWordDraft] = useState("");
+  const [translationDraft, setTranslationDraft] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  useEffect(() => {
+    AsyncStorage.getItem(STORAGE_KEY)
+      .then((savedUrl) => {
+        if (savedUrl) {
+          const normalized = normalizeBaseUrl(savedUrl);
+          setApiUrl(normalized);
+          setUrlDraft(normalized);
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const loadWords = useCallback(async (isRefresh = false) => {
+    if (isRefresh) setRefreshing(true);
+    else setLoading(true);
+    setError("");
+
+    try {
+      const base = normalizeBaseUrl(apiUrl);
+      if (!/^https?:\/\//i.test(base)) {
+        throw new Error("Enter a server address that starts with http:// or https://");
+      }
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
+      let response: Response;
+      try {
+        response = await fetch(`${base}/api/saved-words`, { signal: controller.signal });
+      } finally {
+        clearTimeout(timeout);
+      }
+      if (!response.ok) throw new Error(`Server returned ${response.status}.`);
+      const data: unknown = await response.json();
+      if (!Array.isArray(data)) throw new Error("The server returned an unexpected response.");
+      setItems(data as SavedWord[]);
+    } catch (loadError) {
+      setError(errorMessage(loadError));
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [apiUrl]);
+
+  useEffect(() => {
+    void loadWords();
+  }, [loadWords]);
+
+  const visibleItems = useMemo(() => {
+    const needle = search.trim().toLocaleLowerCase();
+    if (!needle) return items;
+    return items.filter((item) =>
+      [item.word, item.translation, item.pageTitle, item.url]
+        .some((value) => value?.toLocaleLowerCase().includes(needle)),
+    );
+  }, [items, search]);
+
+  const saveServerAddress = async () => {
+    const normalized = normalizeBaseUrl(urlDraft);
+    if (!/^https?:\/\//i.test(normalized)) {
+      Alert.alert("Check the address", "Use a full address such as http://192.168.1.20:5080");
+      return;
+    }
+    Keyboard.dismiss();
+    await AsyncStorage.setItem(STORAGE_KEY, normalized);
+    setApiUrl(normalized);
+    setShowSettings(false);
+  };
+
+  const openWordDetails = (item: SavedWord) => {
+    setSelectedWord(item);
+    setEditMode(false);
+    setWordDraft(item.word);
+    setTranslationDraft(item.translation || "");
+  };
+
+  const startEditingWord = (item: SavedWord) => {
+    setSelectedWord(item);
+    setWordDraft(item.word);
+    setTranslationDraft(item.translation || "");
+    setEditMode(true);
+  };
+
+  const saveWordEdits = async () => {
+    if (!selectedWord) return;
+    const updatedWord = wordDraft.trim();
+    if (!updatedWord) {
+      Alert.alert("Word required", "Enter the English word before saving.");
+      return;
+    }
+    Keyboard.dismiss();
+    setSavingEdit(true);
+    try {
+      const response = await fetch(`${normalizeBaseUrl(apiUrl)}/api/saved-words/${selectedWord.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ word: updatedWord, translation: translationDraft }),
+      });
+      if (!response.ok) {
+        const detail = await response.text();
+        throw new Error(detail || `Server returned ${response.status}.`);
+      }
+      const updated = await response.json() as SavedWord;
+      setItems((current) => current.map((item) => item.id === updated.id ? updated : item));
+      setSelectedWord(updated);
+      setEditMode(false);
+    } catch (saveError) {
+      Alert.alert("Could not update word", errorMessage(saveError));
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const deleteWord = (item: SavedWord) => {
+    Alert.alert("Delete saved word?", `Remove “${item.word}” from your list?`, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: async () => {
+          setBusyId(item.id);
+          try {
+            const response = await fetch(`${normalizeBaseUrl(apiUrl)}/api/saved-words/${item.id}`, {
+              method: "DELETE",
+            });
+            if (!response.ok && response.status !== 404) {
+              throw new Error(`Server returned ${response.status}.`);
+            }
+            setItems((current) => current.filter((word) => word.id !== item.id));
+          } catch (deleteError) {
+            Alert.alert("Could not delete", errorMessage(deleteError));
+          } finally {
+            setBusyId(null);
+          }
+        },
+      },
+    ]);
+  };
+
+  const openSource = async (item: SavedWord) => {
+    try {
+      await Linking.openURL(sourceUrl(item));
+    } catch {
+      Alert.alert("Could not open link", "This source link could not be opened on your device.");
+    }
+  };
+
+  const renderItem = ({ item, index }: { item: SavedWord; index: number }) => (
+    <View style={styles.wordCard}>
+      <View style={styles.cardTop}>
+        <View style={styles.wordTitleWrap}>
+          <Text style={styles.wordIndex}>{String(index + 1).padStart(2, "0")}</Text>
+          <Text style={styles.wordTitle}>{item.word}</Text>
+        </View>
+      </View>
+
+      {item.translation ? <Text style={styles.translation}>{item.translation}</Text> : null}
+
+      <Pressable
+        accessibilityRole="link"
+        onPress={() => void openSource(item)}
+        style={({ pressed }) => [styles.source, pressed && styles.sourcePressed]}
+      >
+        <View style={styles.sourceIcon}><Text style={styles.sourceIconText}>↗</Text></View>
+        <View style={styles.sourceCopy}>
+          <Text numberOfLines={1} style={styles.sourceTitle}>{item.pageTitle || "Open source video"}</Text>
+          <Text numberOfLines={1} style={styles.sourceUrl}>{item.url.replace(/^https?:\/\//, "")}</Text>
+        </View>
+        <Text style={styles.timePill}>{formatTime(item.videoTimeSeconds)}</Text>
+      </Pressable>
+      <Text style={styles.savedDate}>
+        Saved {new Date(item.savedAtUtc).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
+      </Text>
+      <View style={styles.cardActions}>
+        <Pressable style={({ pressed }) => [styles.cardAction, pressed && styles.pressed]} onPress={() => openWordDetails(item)}>
+          <Text style={styles.cardActionText}>Details</Text>
+        </Pressable>
+        <Pressable style={({ pressed }) => [styles.cardAction, pressed && styles.pressed]} onPress={() => startEditingWord(item)}>
+          <Text style={styles.cardActionText}>Edit</Text>
+        </Pressable>
+        <Pressable style={({ pressed }) => [styles.cardAction, styles.deleteAction, pressed && styles.pressed]} onPress={() => deleteWord(item)} disabled={busyId === item.id}>
+          {busyId === item.id ? <ActivityIndicator size="small" color={colors.red} /> : <Text style={styles.deleteActionText}>Delete</Text>}
+        </Pressable>
+      </View>
+    </View>
+  );
+
+  return (
+    <SafeAreaView style={styles.safeArea}>
+      <StatusBar style="dark" />
+      <View style={styles.screen}>
+        <FlatList
+          data={visibleItems}
+          renderItem={renderItem}
+          keyExtractor={(item) => String(item.id)}
+          ItemSeparatorComponent={() => <View style={styles.itemSeparator} />}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.content}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void loadWords(true)} tintColor={colors.accent} />}
+          ListHeaderComponent={
+            <View>
+          <View style={styles.topBar}>
+            <View style={styles.brand}>
+              <View style={styles.brandMark}><Text style={styles.brandMarkText}>Aa</Text></View>
+              <Text style={styles.brandName}>DUAL SUBS</Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Server settings"
+              style={({ pressed }) => [styles.settingsButton, pressed && styles.pressed]}
+              onPress={() => {
+                setUrlDraft(apiUrl);
+                setShowSettings((current) => !current);
+              }}
+            >
+          <Text style={styles.settingsGlyph}>⚙</Text>
+          <Text style={styles.settingsLabel}>Server</Text>
+            </Pressable>
+          </View>
+
+          <View style={styles.headingBlock}>
+            <Text style={styles.eyebrow}>YOUR PERSONAL VOCABULARY</Text>
+            <Text style={styles.heading}>Saved words</Text>
+            <Text style={styles.subtitle}>Words you’ve picked up while watching.</Text>
+          </View>
+
+          {showSettings ? (
+            <View style={styles.settingsPanel}>
+              <Text style={styles.settingsTitle}>API server address</Text>
+              <Text style={styles.settingsHint}>For a physical phone, use your computer’s local network IP.</Text>
+              <View style={styles.addressRow}>
+                <TextInput
+                  value={urlDraft}
+                  onChangeText={setUrlDraft}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="url"
+                  placeholder="http://192.168.1.20:5080"
+                  placeholderTextColor={colors.placeholder}
+                  selectTextOnFocus
+                  style={styles.addressInput}
+                  returnKeyType="done"
+                  onSubmitEditing={() => void saveServerAddress()}
+                />
+                <Pressable style={({ pressed }) => [styles.saveAddressButton, pressed && styles.pressed]} onPress={() => void saveServerAddress()}>
+                  <Text style={styles.saveAddressText}>Save</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
+
+          <View style={styles.statsRow}>
+            <View>
+              <Text style={styles.count}>{loading ? "—" : visibleItems.length}</Text>
+              <Text style={styles.countLabel}>{search.trim() ? "MATCHING WORDS" : "WORDS COLLECTED"}</Text>
+            </View>
+            <View style={styles.statDivider} />
+            <View style={styles.languageTag}><View style={styles.languageDot} /><Text style={styles.languageText}>EN  →  UK</Text></View>
+          </View>
+
+          <View style={styles.searchBox}>
+            <Text style={styles.searchIcon}>⌕</Text>
+            <TextInput
+              value={search}
+              onChangeText={setSearch}
+              placeholder="Search words, translations, sources..."
+              placeholderTextColor={colors.placeholder}
+              style={styles.searchInput}
+              returnKeyType="search"
+              accessibilityLabel="Search saved words"
+            />
+            {search.length > 0 ? (
+              <Pressable onPress={() => setSearch("")} hitSlop={8}><Text style={styles.clearSearch}>×</Text></Pressable>
+            ) : null}
+          </View>
+
+          {error ? (
+            <View style={styles.errorCard}>
+              <View style={styles.errorBadge}><Text style={styles.errorBadgeText}>!</Text></View>
+              <View style={styles.errorCopy}>
+                <Text style={styles.errorTitle}>Can’t connect to your server</Text>
+                <Text style={styles.errorMessage}>{error}</Text>
+                {Platform.OS === "ios" ? (
+                  <Text style={styles.errorHint}>
+                    On a physical iPhone, use your computer’s LAN IP instead of localhost. Allow Expo Go under Settings → Privacy &amp; Security → Local Network, and keep both devices on the same Wi-Fi.
+                  </Text>
+                ) : null}
+                <Pressable
+                  style={({ pressed }) => [styles.configureButton, pressed && styles.pressed]}
+                  onPress={() => {
+                    setUrlDraft(apiUrl);
+                    setShowSettings(true);
+                  }}
+                >
+                  <Text style={styles.configureButtonText}>Set server address</Text>
+                </Pressable>
+                <Pressable onPress={() => void loadWords()} hitSlop={8}><Text style={styles.retryText}>Try again  ↗</Text></Pressable>
+              </View>
+            </View>
+          ) : null}
+
+          {loading && !refreshing ? (
+            <View style={styles.loadingState}><ActivityIndicator color={colors.accent} /><Text style={styles.loadingText}>Loading your words...</Text></View>
+          ) : !error && visibleItems.length === 0 ? (
+            <View style={styles.emptyState}>
+              <View style={styles.emptyArt}><Text style={styles.emptyArtText}>Aa</Text></View>
+              <Text style={styles.emptyTitle}>{search ? "No matching words" : "Your list is waiting"}</Text>
+              <Text style={styles.emptyMessage}>
+                {search ? "Try a different search." : "Save a word from a video with the Dual Subs extension, and it will show up here."}
+              </Text>
+              {search ? <Pressable onPress={() => setSearch("")}><Text style={styles.retryText}>Clear search</Text></Pressable> : null}
+            </View>
+          ) : null}
+
+            </View>
+          }
+          ListFooterComponent={<Text style={styles.footer}>Pull down to refresh  ·  Tap a source to jump back in</Text>}
+        />
+      </View>
+      <Modal
+        visible={selectedWord !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSelectedWord(null)}
+      >
+        <KeyboardAvoidingView style={styles.modalBackdrop} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+          {selectedWord ? (
+            <View style={styles.modalCard}>
+              <View style={styles.modalHeader}>
+                <View style={styles.modalHeadingCopy}>
+                  <Text style={styles.eyebrow}>{editMode ? "EDIT SAVED WORD" : "SAVED WORD DETAILS"}</Text>
+                  <Text style={styles.modalTitle}>{editMode ? "Edit entry" : selectedWord.word}</Text>
+                </View>
+                <Pressable accessibilityRole="button" accessibilityLabel="Close" style={styles.modalClose} onPress={() => setSelectedWord(null)}>
+                  <Text style={styles.modalCloseText}>×</Text>
+                </Pressable>
+              </View>
+
+              {editMode ? (
+                <View>
+                  <Text style={styles.modalLabel}>English word</Text>
+                  <TextInput
+                    value={wordDraft}
+                    onChangeText={setWordDraft}
+                    maxLength={100}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    style={styles.modalInput}
+                    placeholder="Word or phrase"
+                    placeholderTextColor={colors.placeholder}
+                  />
+                  <Text style={[styles.modalLabel, styles.modalLabelSpaced]}>Translation</Text>
+                  <TextInput
+                    value={translationDraft}
+                    onChangeText={setTranslationDraft}
+                    maxLength={500}
+                    multiline
+                    style={[styles.modalInput, styles.translationInput]}
+                    placeholder="Add or edit translation"
+                    placeholderTextColor={colors.placeholder}
+                    textAlignVertical="top"
+                  />
+                  <View style={styles.modalActions}>
+                    <Pressable
+                      style={({ pressed }) => [styles.modalSecondaryButton, pressed && styles.pressed]}
+                      onPress={() => {
+                        setWordDraft(selectedWord.word);
+                        setTranslationDraft(selectedWord.translation || "");
+                        setEditMode(false);
+                      }}
+                      disabled={savingEdit}
+                    >
+                      <Text style={styles.modalSecondaryText}>Cancel</Text>
+                    </Pressable>
+                    <Pressable
+                      style={({ pressed }) => [styles.modalPrimaryButton, savingEdit && styles.disabledButton, pressed && !savingEdit && styles.pressed]}
+                      onPress={() => void saveWordEdits()}
+                      disabled={savingEdit}
+                    >
+                      {savingEdit ? <ActivityIndicator size="small" color="white" /> : <Text style={styles.modalPrimaryText}>Save changes</Text>}
+                    </Pressable>
+                  </View>
+                </View>
+              ) : (
+                <View>
+                  <View style={styles.modalDetailRow}>
+                    <Text style={styles.modalLabel}>Translation</Text>
+                    <Text style={styles.modalDetailValue}>{selectedWord.translation || "—"}</Text>
+                  </View>
+                  <View style={styles.modalDetailRow}>
+                    <Text style={styles.modalLabel}>Source page</Text>
+                    <Text style={styles.modalDetailValue}>{selectedWord.pageTitle || "Untitled page"}</Text>
+                  </View>
+                  <View style={styles.modalDetailRow}>
+                    <Text style={styles.modalLabel}>Source URL</Text>
+                    <Text style={[styles.modalDetailValue, styles.modalLink]} selectable onPress={() => void openSource(selectedWord)}>{selectedWord.url}</Text>
+                  </View>
+                  <View style={styles.modalDetailRow}>
+                    <Text style={styles.modalLabel}>Video time</Text>
+                    <Text style={styles.modalDetailValue}>{formatTime(selectedWord.videoTimeSeconds)}</Text>
+                  </View>
+                  <View style={styles.modalDetailRow}>
+                    <Text style={styles.modalLabel}>Saved</Text>
+                    <Text style={styles.modalDetailValue}>{new Date(selectedWord.savedAtUtc).toLocaleString()}</Text>
+                  </View>
+                  <View style={styles.modalActions}>
+                    <Pressable
+                      style={({ pressed }) => [styles.modalSecondaryButton, pressed && styles.pressed]}
+                      onPress={() => setSelectedWord(null)}
+                    >
+                      <Text style={styles.modalSecondaryText}>Close</Text>
+                    </Pressable>
+                    <Pressable
+                      style={({ pressed }) => [styles.modalPrimaryButton, pressed && styles.pressed]}
+                      onPress={() => startEditingWord(selectedWord)}
+                    >
+                      <Text style={styles.modalPrimaryText}>Edit word</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              )}
+            </View>
+          ) : null}
+        </KeyboardAvoidingView>
+      </Modal>
+      <NativeStatusBar barStyle="dark-content" />
+    </SafeAreaView>
+  );
+}
+
+const colors = {
+  background: "#f6f7fb",
+  surface: "#ffffff",
+  ink: "#20243a",
+  muted: "#85899d",
+  faint: "#aeb2c1",
+  placeholder: "#a4a8b7",
+  line: "#eceef4",
+  accent: "#6957d9",
+  accentLight: "#efedff",
+  mint: "#e4f6ed",
+  red: "#c85b61",
+  redLight: "#fff0ef",
+};
+
+const styles = StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: colors.background, paddingTop: Platform.OS === "android" ? NativeStatusBar.currentHeight : 0 },
+  screen: { flex: 1, backgroundColor: colors.background },
+  content: { paddingHorizontal: 22, paddingBottom: 36 },
+  topBar: { height: 62, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  brand: { flexDirection: "row", alignItems: "center", gap: 9 },
+  brandMark: { width: 31, height: 31, borderRadius: 10, backgroundColor: colors.accent, justifyContent: "center", alignItems: "center" },
+  brandMarkText: { color: "white", fontSize: 13, fontWeight: "800", letterSpacing: -1 },
+  brandName: { color: colors.ink, fontSize: 11, fontWeight: "800", letterSpacing: 1.8 },
+  settingsButton: { minWidth: 88, height: 38, paddingHorizontal: 11, borderRadius: 13, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line },
+  settingsGlyph: { fontSize: 15, color: colors.muted },
+  settingsLabel: { color: colors.ink, fontSize: 12, fontWeight: "700" },
+  pressed: { opacity: 0.72 },
+  headingBlock: { marginTop: 23, marginBottom: 24 },
+  eyebrow: { color: colors.accent, fontSize: 10, fontWeight: "800", letterSpacing: 1.6, marginBottom: 9 },
+  heading: { color: colors.ink, fontSize: 32, lineHeight: 38, fontWeight: "800", letterSpacing: -1.1 },
+  subtitle: { marginTop: 7, color: colors.muted, fontSize: 14 },
+  settingsPanel: { padding: 16, borderRadius: 16, backgroundColor: colors.surface, borderColor: colors.line, borderWidth: 1, marginBottom: 18 },
+  settingsTitle: { color: colors.ink, fontSize: 14, fontWeight: "700" },
+  settingsHint: { color: colors.muted, fontSize: 12, marginTop: 5, marginBottom: 12, lineHeight: 17 },
+  addressRow: { flexDirection: "row", gap: 8 },
+  addressInput: { flex: 1, minWidth: 0, height: 44, borderRadius: 11, borderWidth: 1, borderColor: colors.line, paddingHorizontal: 12, color: colors.ink, fontSize: 13 },
+  saveAddressButton: { height: 44, borderRadius: 11, paddingHorizontal: 16, alignItems: "center", justifyContent: "center", backgroundColor: colors.accent },
+  saveAddressText: { color: "white", fontSize: 13, fontWeight: "700" },
+  statsRow: { height: 68, flexDirection: "row", alignItems: "center", marginBottom: 16, gap: 16 },
+  count: { color: colors.ink, fontSize: 23, lineHeight: 27, fontWeight: "800", fontVariant: ["tabular-nums"] },
+  countLabel: { color: colors.muted, fontSize: 9, fontWeight: "800", letterSpacing: 1.1, marginTop: 3 },
+  statDivider: { height: 33, width: 1, backgroundColor: "#dfe1e9" },
+  languageTag: { flexDirection: "row", alignItems: "center", gap: 7, backgroundColor: colors.mint, paddingHorizontal: 11, paddingVertical: 8, borderRadius: 20 },
+  languageDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#37a977" },
+  languageText: { color: "#34825f", fontSize: 10, fontWeight: "800", letterSpacing: 0.6 },
+  searchBox: { minHeight: 51, borderRadius: 14, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, flexDirection: "row", alignItems: "center", paddingHorizontal: 14, marginBottom: 16 },
+  searchIcon: { color: colors.muted, fontSize: 24, lineHeight: 27, marginRight: 9 },
+  searchInput: { flex: 1, minWidth: 0, color: colors.ink, fontSize: 13, paddingVertical: 12 },
+  clearSearch: { color: colors.muted, fontSize: 23, paddingLeft: 8 },
+  itemSeparator: { height: 11 },
+  wordCard: { backgroundColor: colors.surface, borderColor: colors.line, borderWidth: 1, borderRadius: 17, paddingHorizontal: 16, paddingTop: 15, paddingBottom: 13 },
+  cardTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  wordTitleWrap: { flexDirection: "row", alignItems: "center", gap: 10, flex: 1 },
+  wordIndex: { color: "#b0b4c3", fontSize: 10, fontWeight: "800", letterSpacing: 0.5 },
+  wordTitle: { color: colors.ink, fontSize: 19, lineHeight: 25, fontWeight: "700", letterSpacing: -0.3, flexShrink: 1 },
+  translation: { color: colors.accent, fontSize: 14, fontWeight: "600", marginLeft: 29, marginTop: 2, marginBottom: 12 },
+  source: { flexDirection: "row", alignItems: "center", borderTopWidth: 1, borderTopColor: "#f0f1f5", paddingTop: 11, gap: 9 },
+  sourcePressed: { opacity: 0.65 },
+  sourceIcon: { width: 29, height: 29, borderRadius: 9, backgroundColor: colors.accentLight, alignItems: "center", justifyContent: "center" },
+  sourceIconText: { color: colors.accent, fontSize: 16, fontWeight: "700" },
+  sourceCopy: { flex: 1, minWidth: 0 },
+  sourceTitle: { color: "#565a6d", fontSize: 11, fontWeight: "700" },
+  sourceUrl: { color: colors.faint, fontSize: 9, marginTop: 2 },
+  timePill: { color: colors.accent, backgroundColor: colors.accentLight, overflow: "hidden", borderRadius: 7, paddingHorizontal: 8, paddingVertical: 5, fontSize: 10, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  savedDate: { color: colors.faint, fontSize: 10, marginLeft: 38, marginTop: 9 },
+  cardActions: { flexDirection: "row", gap: 8, marginTop: 11, marginLeft: 38 },
+  cardAction: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: "#f2f0ff" },
+  cardActionText: { color: colors.accent, fontSize: 10, fontWeight: "700" },
+  deleteAction: { backgroundColor: colors.redLight },
+  deleteActionText: { color: colors.red, fontSize: 10, fontWeight: "700" },
+  loadingState: { alignItems: "center", justifyContent: "center", paddingVertical: 48, gap: 11 },
+  loadingText: { color: colors.muted, fontSize: 13 },
+  emptyState: { alignItems: "center", paddingHorizontal: 27, paddingTop: 24, paddingBottom: 34 },
+  emptyArt: { width: 75, height: 75, borderRadius: 25, backgroundColor: colors.accentLight, justifyContent: "center", alignItems: "center", transform: [{ rotate: "-5deg" }] },
+  emptyArtText: { color: colors.accent, fontSize: 28, fontWeight: "800", letterSpacing: -2 },
+  emptyTitle: { color: colors.ink, fontSize: 18, fontWeight: "700", marginTop: 17 },
+  emptyMessage: { color: colors.muted, textAlign: "center", fontSize: 13, lineHeight: 20, marginTop: 7 },
+  errorCard: { flexDirection: "row", backgroundColor: colors.redLight, borderColor: "#f9d8d6", borderWidth: 1, borderRadius: 15, padding: 14, gap: 11 },
+  errorBadge: { width: 24, height: 24, borderRadius: 12, backgroundColor: "#f8d7d4", alignItems: "center", justifyContent: "center" },
+  errorBadgeText: { color: colors.red, fontSize: 14, fontWeight: "800" },
+  errorCopy: { flex: 1 },
+  errorTitle: { color: "#7d3739", fontSize: 13, fontWeight: "700" },
+  errorMessage: { color: "#9b6665", fontSize: 11, lineHeight: 17, marginTop: 4 },
+  errorHint: { color: "#7d3739", fontSize: 11, lineHeight: 17, marginTop: 7 },
+  configureButton: { alignSelf: "flex-start", marginTop: 10, paddingHorizontal: 11, paddingVertical: 8, borderRadius: 9, backgroundColor: colors.accent },
+  configureButtonText: { color: "white", fontSize: 11, fontWeight: "700" },
+  modalBackdrop: { flex: 1, justifyContent: "center", padding: 22, backgroundColor: "rgba(18, 20, 38, 0.48)" },
+  modalCard: { width: "100%", maxWidth: 480, alignSelf: "center", padding: 20, borderRadius: 20, backgroundColor: colors.surface, shadowColor: "#17182b", shadowOpacity: 0.18, shadowRadius: 24, shadowOffset: { width: 0, height: 12 }, elevation: 8 },
+  modalHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 18 },
+  modalHeadingCopy: { flex: 1, minWidth: 0 },
+  modalTitle: { color: colors.ink, fontSize: 23, lineHeight: 29, fontWeight: "800" },
+  modalClose: { width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: "#f2f3f7" },
+  modalCloseText: { color: colors.muted, fontSize: 24, lineHeight: 28 },
+  modalLabel: { color: colors.muted, fontSize: 10, fontWeight: "800", letterSpacing: 0.9, marginBottom: 6 },
+  modalLabelSpaced: { marginTop: 14 },
+  modalInput: { minHeight: 46, borderWidth: 1, borderColor: colors.line, borderRadius: 11, paddingHorizontal: 12, paddingVertical: 10, color: colors.ink, backgroundColor: "#fbfbfd", fontSize: 14 },
+  translationInput: { minHeight: 82 },
+  modalDetailRow: { paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.line },
+  modalDetailValue: { color: colors.ink, fontSize: 13, lineHeight: 19 },
+  modalLink: { color: colors.accent },
+  modalActions: { flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 9, marginTop: 18 },
+  modalSecondaryButton: { minHeight: 42, justifyContent: "center", paddingHorizontal: 14, borderRadius: 11, backgroundColor: "#f1f2f6" },
+  modalSecondaryText: { color: colors.muted, fontSize: 13, fontWeight: "700" },
+  modalPrimaryButton: { minHeight: 42, minWidth: 104, justifyContent: "center", alignItems: "center", paddingHorizontal: 15, borderRadius: 11, backgroundColor: colors.accent },
+  modalPrimaryText: { color: "white", fontSize: 13, fontWeight: "700" },
+  disabledButton: { opacity: 0.6 },
+  retryText: { color: colors.accent, fontSize: 12, fontWeight: "700", marginTop: 9 },
+  footer: { color: colors.faint, fontSize: 10, textAlign: "center", marginTop: 22 },
+});

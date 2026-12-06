@@ -26,8 +26,12 @@ different page or site creates another row.
 ## Endpoints
 * `POST   /api/saved-words`  `{ "word", "translation", "url", "videoTimeSeconds" }` → 201 created / 200 already saved for that page
 * `GET    /api/saved-words?search=`
+* `GET    /api/saved-words/status?word=&url=`
+* `PUT    /api/saved-words/{id}`  `{ "word", "translation" }` → updated entry; 409 if that word already exists for the page
 * `DELETE /api/saved-words/{id}`
 * `POST   /api/translate` `{ "text", "target": "uk" }` → `{ "translatedText" }`
+
+Each Minimal API route is registered from its own file in `SavedWordsApi/Endpoints`.
 
 ## Translation
 The API uses the INT8 ONNX export of Helsinki-NLP Opus-MT English-to-Ukrainian. It runs locally

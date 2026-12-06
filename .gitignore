@@ -30,6 +30,7 @@ TestResults/
 # Chrome Extension / Node.js
 # ==========================================
 
+.expo/
 node_modules/
 dist/
 build/

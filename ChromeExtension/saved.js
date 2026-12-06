@@ -3,6 +3,8 @@ const rows = document.getElementById("rows");
 const msg = document.getElementById("msg");
 const count = document.getElementById("count");
 const search = document.getElementById("search");
+const detailsDialog = document.getElementById("detailsDialog");
+const detailsContent = document.getElementById("detailsContent");
 
 async function api(path, options) {
   const { serverUrl } = await chrome.storage.sync.get({ serverUrl: DEFAULT_SERVER });
@@ -37,6 +39,119 @@ function cell(text, cls) {
   return td;
 }
 
+function makeButton(label, className, onClick) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = className;
+  button.textContent = label;
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+function showDetails(word) {
+  detailsContent.textContent = "";
+
+  const heading = document.createElement("div");
+  heading.className = "detail-heading";
+  const title = document.createElement("div");
+  const eyebrow = document.createElement("p");
+  eyebrow.className = "eyebrow";
+  eyebrow.textContent = "Saved word details";
+  const wordTitle = document.createElement("h2");
+  wordTitle.id = "detailsWord";
+  wordTitle.textContent = word.word;
+  title.append(eyebrow, wordTitle);
+  heading.append(title, makeButton("Close", "detail-close", () => detailsDialog.close()));
+
+  const grid = document.createElement("div");
+  grid.className = "detail-grid";
+  const addField = (label, value, wide = false, link = false) => {
+    const field = document.createElement("div");
+    field.className = "detail-field" + (wide ? " wide" : "");
+    const fieldLabel = document.createElement("span");
+    fieldLabel.className = "detail-label";
+    fieldLabel.textContent = label;
+    const fieldValue = document.createElement("div");
+    fieldValue.className = "detail-value";
+    if (link && value) {
+      const anchor = document.createElement("a");
+      anchor.href = value;
+      anchor.target = "_blank";
+      anchor.rel = "noreferrer";
+      anchor.textContent = value;
+      fieldValue.append(anchor);
+    } else {
+      fieldValue.textContent = value || "—";
+    }
+    field.append(fieldLabel, fieldValue);
+    grid.append(field);
+  };
+
+  addField("Translation", word.translation);
+  addField("Video time", fmtTime(word.videoTimeSeconds));
+  addField("Source page", word.pageTitle || "Untitled", true);
+  addField("Source URL", word.url, true, true);
+  addField("Saved", new Date(word.savedAtUtc).toLocaleString(), true);
+  detailsContent.append(heading, grid);
+  detailsDialog.showModal();
+}
+
+function beginEdit(word, row) {
+  const wordCell = row.cells[0];
+  const translationCell = row.cells[1];
+  const actionsCell = row.cells[5];
+  const wordInput = document.createElement("input");
+  wordInput.className = "edit-field";
+  wordInput.maxLength = 100;
+  wordInput.value = word.word;
+  wordInput.setAttribute("aria-label", "English word");
+
+  const translationInput = document.createElement("input");
+  translationInput.className = "edit-field";
+  translationInput.maxLength = 500;
+  translationInput.value = word.translation || "";
+  translationInput.setAttribute("aria-label", "Translation");
+
+  wordCell.textContent = "";
+  wordCell.append(wordInput);
+  translationCell.textContent = "";
+  translationCell.append(translationInput);
+  actionsCell.textContent = "";
+  const actions = document.createElement("div");
+  actions.className = "action-buttons";
+  const saveButton = makeButton("Save", "save-btn", async () => {
+    const updatedWord = wordInput.value.trim();
+    if (!updatedWord) {
+      msg.textContent = "Word is required.";
+      wordInput.focus();
+      return;
+    }
+    saveButton.disabled = true;
+    cancelButton.disabled = true;
+    msg.textContent = "";
+    try {
+      const response = await api("/api/saved-words/" + word.id, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ word: updatedWord, translation: translationInput.value }),
+      });
+      if (!response.ok) {
+        const detail = await response.text();
+        throw new Error(detail || `Server error ${response.status}`);
+      }
+      load();
+    } catch (error) {
+      msg.textContent = error instanceof Error ? error.message : "Could not update saved word.";
+      saveButton.disabled = false;
+      cancelButton.disabled = false;
+    }
+  });
+  const cancelButton = makeButton("Cancel", "cancel-btn", () => load());
+  actions.append(saveButton, cancelButton);
+  actionsCell.append(actions);
+  wordInput.focus();
+}
+
 async function load() {
   msg.textContent = "";
   let res;
@@ -69,16 +184,27 @@ async function load() {
     page.append(a);
     tr.append(page, cell(fmtTime(w.videoTimeSeconds), "small"), cell(new Date(w.savedAtUtc).toLocaleString(), "small"));
 
-    const del = document.createElement("td");
-    const btn = document.createElement("button");
-    btn.textContent = "Delete";
-    btn.onclick = async () => {
-      btn.disabled = true;
-      await api("/api/saved-words/" + w.id, { method: "DELETE" });
-      load();
-    };
-    del.append(btn);
-    tr.append(del);
+    const actionsCell = document.createElement("td");
+    const actions = document.createElement("div");
+    actions.className = "action-buttons";
+    actions.append(
+      makeButton("Details", "details-btn", () => showDetails(w)),
+      makeButton("Edit", "edit-btn", () => beginEdit(w, tr)),
+      makeButton("Delete", "", async (event) => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+          const response = await api("/api/saved-words/" + w.id, { method: "DELETE" });
+          if (!response.ok && response.status !== 404) throw new Error(`Server error ${response.status}`);
+          load();
+        } catch (error) {
+          msg.textContent = error instanceof Error ? error.message : "Could not delete saved word.";
+          button.disabled = false;
+        }
+      }),
+    );
+    actionsCell.append(actions);
+    tr.append(actionsCell);
     rows.append(tr);
   }
 }

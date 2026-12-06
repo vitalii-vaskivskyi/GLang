@@ -65,6 +65,33 @@
   }
   button:hover { border-color: rgba(248, 113, 113, 0.38); background: rgba(127, 29, 29, 0.24); }
   button:disabled { opacity: 0.5; cursor: wait; }
+  .action-buttons { display: flex; gap: 6px; flex-wrap: wrap; }
+  button.edit-btn, button.details-btn, button.save-btn {
+    border-color: rgba(167, 139, 250, 0.3);
+    color: #ddd6fe;
+    background: rgba(109, 76, 190, 0.2);
+  }
+  button.edit-btn:hover, button.details-btn:hover, button.save-btn:hover { background: rgba(109, 76, 190, 0.35); }
+  button.cancel-btn { border-color: var(--border); color: var(--muted); background: transparent; }
+  td input.edit-field {
+    width: 100%; min-width: 90px; height: 36px; padding: 0 9px;
+    border: 1px solid var(--border); border-radius: 7px; color: var(--text);
+    background: var(--surface-2); outline: none;
+  }
+  td input.edit-field:focus { border-color: rgba(167, 139, 250, 0.65); }
+  dialog { width: min(520px, calc(100% - 32px)); padding: 0; border: 1px solid var(--border); border-radius: 16px; color: var(--text); background: #111827; box-shadow: 0 24px 80px rgba(0,0,0,.5); }
+  dialog::backdrop { background: rgba(3, 7, 18, .72); backdrop-filter: blur(3px); }
+  .detail-content { padding: 22px; }
+  .detail-heading { display: flex; justify-content: space-between; align-items: start; gap: 16px; margin-bottom: 20px; }
+  .detail-heading h2 { margin: 0; font-size: 22px; }
+  .detail-heading .eyebrow { margin-bottom: 5px; }
+  .detail-close { flex: 0 0 auto; border: 1px solid var(--border); color: var(--muted); background: transparent; }
+  .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .detail-field { min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: rgba(255,255,255,.025); }
+  .detail-field.wide { grid-column: 1 / -1; }
+  .detail-label { display: block; margin-bottom: 5px; color: var(--muted); font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+  .detail-value { overflow-wrap: anywhere; color: var(--text); font-size: 13px; }
+  .detail-value a { color: #c4b5fd; }
   #msg { margin: 12px 0; padding: 12px 14px; border: 1px solid rgba(248, 113, 113, 0.22); border-radius: 10px; color: #fecaca; background: rgba(127, 29, 29, 0.12); }
   #msg:empty { display: none; }
   @media (max-width: 720px) {
@@ -90,11 +117,14 @@
     <div id="msg"></div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Word</th><th>Translation</th><th>Page</th><th>Video time</th><th>Saved</th><th></th></tr></thead>
+        <thead><tr><th>Word</th><th>Translation</th><th>Page</th><th>Video time</th><th>Saved</th><th>Actions</th></tr></thead>
         <tbody id="rows"></tbody>
       </table>
     </div>
   </main>
+  <dialog id="detailsDialog" aria-labelledby="detailsWord">
+    <div class="detail-content" id="detailsContent"></div>
+  </dialog>
   <script src="saved.js"></script>
 </body>
 </html>
