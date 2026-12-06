@@ -74,6 +74,7 @@ const iconPaths = {
   down: ["m6 9 6 6 6-6"],
   up: ["m6 15 6-6 6 6"],
   close: ["m18 6-12 12", "m6 6 12 12"],
+  save: ["m5 12 4 4L19 6"],
 };
 
 function renderIcon(button, name) {
@@ -110,7 +111,7 @@ function toggleOccurrences(word, row) {
   table.className = "occurrence-table";
   const head = document.createElement("thead");
   const headRow = document.createElement("tr");
-  for (const label of ["Movie / page", "Translation", "Subtitle context", "Time", "Saved"]) {
+  for (const label of ["Movie / page", "Translation", "Subtitle context", "Time", "Saved", "Actions"]) {
     const th = document.createElement("th");
     th.textContent = label;
     headRow.append(th);
@@ -126,7 +127,54 @@ function toggleOccurrences(word, row) {
     source.rel = "noreferrer";
     source.textContent = occurrence.pageTitle || occurrence.url;
     sourceCell.append(source);
-    itemRow.append(sourceCell, cell(occurrence.translation || ""), cell(occurrence.context || "", "context-cell"), cell(fmtTime(occurrence.videoTimeSeconds), "small"), cell(new Date(occurrence.savedAtUtc).toLocaleString(), "small"));
+    const translationCell = cell(occurrence.translation || "");
+    const contextCell = cell(occurrence.context || "", "context-cell");
+    const actionCell = document.createElement("td");
+    const actions = document.createElement("div");
+    actions.className = "action-buttons";
+    const editButton = makeIconButton("edit", "Edit occurrence", "edit-btn", () => {
+      const translationInput = document.createElement("input");
+      translationInput.className = "edit-field";
+      translationInput.maxLength = 500;
+      translationInput.value = occurrence.translation || "";
+      const contextInput = document.createElement("textarea");
+      contextInput.className = "edit-field";
+      contextInput.maxLength = 1000;
+      contextInput.value = occurrence.context || "";
+      const saveButton = makeIconButton("save", "Save occurrence", "save-btn", async () => {
+        saveButton.disabled = true;
+        try {
+          const response = await api(`/api/saved-word-occurrences/${occurrence.id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ translation: translationInput.value, context: contextInput.value }),
+          });
+          if (!response.ok) throw new Error("Could not update occurrence.");
+          const updated = await response.json();
+          Object.assign(occurrence, updated);
+          word.occurrences = word.occurrences.map((entry) => entry.id === updated.id ? updated : entry);
+          word.latestOccurrence = word.occurrences[0] || null;
+          translationCell.textContent = occurrence.translation || "";
+          contextCell.textContent = occurrence.context || "";
+          row.cells[2].textContent = [...new Set(word.occurrences.map((entry) => entry.translation).filter(Boolean))].join(", ");
+          actions.replaceChildren(editButton);
+        } catch (error) {
+          msg.textContent = error instanceof Error ? error.message : "Could not update occurrence.";
+          saveButton.disabled = false;
+        }
+      });
+      const cancelButton = makeIconButton("close", "Cancel editing", "cancel-btn", () => {
+        translationCell.textContent = occurrence.translation || "";
+        contextCell.textContent = occurrence.context || "";
+        actions.replaceChildren(editButton);
+      });
+      translationCell.replaceChildren(translationInput);
+      contextCell.replaceChildren(contextInput);
+      actions.replaceChildren(saveButton, cancelButton);
+    });
+    actions.append(editButton);
+    actionCell.append(actions);
+    itemRow.append( sourceCell, translationCell, contextCell, cell(fmtTime(occurrence.videoTimeSeconds), "small"), cell(new Date(occurrence.savedAtUtc).toLocaleString(), "small"), actionCell);
     body.append(itemRow);
   }
   table.append(head, body);
@@ -178,16 +226,18 @@ function showDetails(word) {
   const translations = [...new Set((word.occurrences || []).map((occurrence) => occurrence.translation).filter(Boolean))].join(", ");
   addField("Translation", translations);
   addField("Word language", word.sourceLanguage === "pl" ? "Polish" : "English");
-  addField("Subtitle context", word.occurrenceCount > 1 ? "" : latest.context, true);
-  addField("Video time", word.occurrenceCount > 1 ? "" : fmtTime(latest.videoTimeSeconds || 0));
-  addField("Source page", word.occurrenceCount > 1 ? "" : latest.pageTitle || "Untitled", true);
-  addField("Source URL", latest.url, true, true);
-  addField("Occurrences", String(word.occurrenceCount || 0), true);
+  if (word.occurrenceCount <= 1) {
+    addField("Subtitle context", latest.context, true);
+    addField("Video time", fmtTime(latest.videoTimeSeconds || 0));
+    addField("Source page", latest.pageTitle || "Untitled", true);
+  }
+  if (word.occurrenceCount <= 1) addField("Source URL", latest.url, true, true);
+  if (word.occurrenceCount > 1) addField("Occurrences", String(word.occurrenceCount), true);
   const list = document.createElement("section");
   list.className = "detail-grid";
   const headingRow = document.createElement("h3");
   headingRow.textContent = "Every occurrence";
-  list.append(headingRow);
+  if (word.occurrenceCount > 1) list.append(headingRow);
   for (const occurrence of word.occurrences || []) {
       const item = document.createElement("div");
       item.className = "detail-field wide";
@@ -250,7 +300,7 @@ function showDetails(word) {
       list.append(item);
   }
   detailsContent.append(heading, grid);
-  detailsContent.append(list);
+  if (word.occurrenceCount > 1) detailsContent.append(list);
   detailsDialog.showModal();
 }
 

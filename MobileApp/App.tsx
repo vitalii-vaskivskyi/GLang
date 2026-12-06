@@ -608,22 +608,24 @@ export default function App() {
                     <Text style={styles.modalLabel}>Translation</Text>
                     <Text style={styles.modalDetailValue}>{[...new Set(occurrences.map((occurrence) => occurrence.translation).filter(Boolean))].join(", ") || "—"}</Text>
                   </View>
-                  <View style={styles.modalDetailRow}>
-                    <Text style={styles.modalLabel}>Subtitle context</Text>
-                    <Text style={styles.modalDetailValue}>{selectedWord.occurrenceCount > 1 ? "" : selectedWord.latestOccurrence?.context || "No subtitle context saved"}</Text>
-                  </View>
-                  <View style={styles.modalDetailRow}>
-                    <Text style={styles.modalLabel}>Source page</Text>
-                    <Text style={styles.modalDetailValue}>{selectedWord.occurrenceCount > 1 ? "" : selectedWord.latestOccurrence?.pageTitle || "Untitled page"}</Text>
-                  </View>
-                  <View style={styles.modalDetailRow}>
+                  {selectedWord.occurrenceCount <= 1 ? <>
+                    <View style={styles.modalDetailRow}>
+                      <Text style={styles.modalLabel}>Subtitle context</Text>
+                      <Text style={styles.modalDetailValue}>{selectedWord.latestOccurrence?.context || "No subtitle context saved"}</Text>
+                    </View>
+                    <View style={styles.modalDetailRow}>
+                      <Text style={styles.modalLabel}>Source page</Text>
+                      <Text style={styles.modalDetailValue}>{selectedWord.latestOccurrence?.pageTitle || "Untitled page"}</Text>
+                    </View>
+                  </> : null}
+                  {selectedWord.occurrenceCount <= 1 ? <View style={styles.modalDetailRow}>
                     <Text style={styles.modalLabel}>Source URL</Text>
-                    <Text style={[styles.modalDetailValue, styles.modalLink]} selectable onPress={() => selectedWord.occurrenceCount === 1 && selectedWord.latestOccurrence && void openSource(selectedWord.latestOccurrence)}>{selectedWord.occurrenceCount > 1 ? "" : selectedWord.latestOccurrence?.url || "—"}</Text>
-                  </View>
-                  <View style={styles.modalDetailRow}>
+                    <Text style={[styles.modalDetailValue, styles.modalLink]} selectable onPress={() => selectedWord.latestOccurrence && void openSource(selectedWord.latestOccurrence)}>{selectedWord.latestOccurrence?.url || "—"}</Text>
+                  </View> : null}
+                  {selectedWord.occurrenceCount <= 1 ? <View style={styles.modalDetailRow}>
                     <Text style={styles.modalLabel}>Video time</Text>
-                    <Text style={styles.modalDetailValue}>{selectedWord.occurrenceCount > 1 ? "" : formatTime(selectedWord.latestOccurrence?.videoTimeSeconds || 0)}</Text>
-                  </View>
+                    <Text style={styles.modalDetailValue}>{formatTime(selectedWord.latestOccurrence?.videoTimeSeconds || 0)}</Text>
+                  </View> : null}
                   <View style={styles.modalDetailRow}>
                     <Text style={styles.modalLabel}>Saved</Text>
                     <Text style={styles.modalDetailValue}>{new Date(selectedWord.lastSavedAtUtc).toLocaleString()} · {selectedWord.occurrenceCount} total</Text>
