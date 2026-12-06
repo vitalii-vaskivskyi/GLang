@@ -25,7 +25,7 @@
   // Subtitle sources, in priority order: manual file > YouTube > <track>/TextTrack > intercepted file
   const src = { manual: null, yt: null, track: null, url: null };
   let activeCues = null;
-  let preloadGen = 0;
+  let lastPreloadIndex = -1;
 
   const seenUrls = new Set();
   let ytLoadedKey = null;
@@ -53,6 +53,8 @@
     if ("target" in changes || "serverUrl" in changes) {
       trByText.clear();
       recentFail.clear();
+      startPreload();
+    } else if ("showTranslation" in changes && settings.showTranslation) {
       startPreload();
     }
   });
@@ -90,49 +92,29 @@
     return p;
   }
 
-  // Translate the whole track up front (current position first), several phrases per request.
-  function startPreload() {
-    const gen = ++preloadGen;
+  // Keep only the current subtitle and three upcoming lines warm in the cache.
+  const PRELOAD_AHEAD = 3;
+
+  function preloadWindow(from) {
     const cues = activeCues;
-    if (!cues || !cues.length) return;
+    if (!settings.showTranslation || !cues || !cues.length || from < 0 || from === lastPreloadIndex) return;
+    lastPreloadIndex = from;
+    const end = Math.min(cues.length, from + PRELOAD_AHEAD + 1);
+    for (let i = from; i < end; i++) {
+      const text = cues[i].text;
+      if (trByText.has(text) || inflight.has(text) || (recentFail.get(text) || 0) > Date.now() - 5000) continue;
+      void translateText(text);
+    }
+  }
+
+  function startPreload() {
+    lastPreloadIndex = -1;
+    const cues = activeCues;
+    if (!settings.showTranslation || !cues || !cues.length) return;
     const nowMs = primary ? primary.currentTime * 1000 : 0;
     let from = cues.findIndex((c) => c.end > nowMs);
     if (from < 0) from = 0;
-    const order = [];
-    for (let i = from; i < cues.length; i++) order.push(i);
-    for (let i = 0; i < from; i++) order.push(i);
-
-    const batches = [];
-    let cur = [],
-      len = 0;
-    for (const i of order) {
-      const t = cues[i].text;
-      if (trByText.has(t)) continue;
-      if (cur.length >= 8 || len + t.length > 900) {
-        batches.push(cur);
-        cur = [];
-        len = 0;
-      }
-      cur.push(t);
-      len += t.length;
-    }
-    if (cur.length) batches.push(cur);
-
-    let next = 0;
-    const worker = async () => {
-      while (gen === preloadGen && next < batches.length) {
-        const texts = batches[next++];
-        const r = await bg({ type: "translateBatch", texts, target: settings.target });
-        if (gen !== preloadGen) return;
-        if (!r.ok) {
-          reportTranslationFailure(r.error);
-          return;
-        }
-        texts.forEach((t, i) => r.results[i] && trByText.set(t, r.results[i]));
-        await new Promise((res) => setTimeout(res, 150));
-      }
-    };
-    for (let k = 0; k < 3; k++) worker();
+    preloadWindow(from);
   }
 
   /* ---------------- subtitle parsing ---------------- */
@@ -1021,6 +1003,10 @@
 
     let idx = -1;
     if (activeCues) idx = findCue(activeCues, primary.currentTime * 1000);
+    if (activeCues) {
+      const nextIdx = idx >= 0 ? idx : activeCues.findIndex((cue) => cue.start > primary.currentTime * 1000);
+      if (nextIdx >= 0) preloadWindow(nextIdx);
+    }
     const live = idx < 0 ? liveCaptionText() : "";
     root.classList.toggle("dualsubs-hide-native", !!activeCues || IS_YT || !!live);
 
@@ -1124,6 +1110,7 @@
     if (next !== activeCues) {
       activeCues = next;
       shownKey = "";
+      lastPreloadIndex = -1;
       if (next) startPreload();
     }
   }
@@ -1132,6 +1119,6 @@
   setInterval(update, 100);
   document.addEventListener("yt-navigate-start", () => {
     resetSources();
-    preloadGen++;
+    lastPreloadIndex = -1;
   });
 })();

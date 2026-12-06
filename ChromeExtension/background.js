@@ -55,13 +55,6 @@ async function translate(text, target, config) {
   return result;
 }
 
-async function translateBatch(texts, target) {
-  const config = await getTranslateConfig();
-  const out = [];
-  for (const text of texts) out.push(await translate(text, target, config));
-  return { results: out };
-}
-
 const wordInfoCache = new Map();
 
 async function getWordInfo(word) {
@@ -188,7 +181,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   let job;
   if (msg.type === "translate") job = translate(msg.text, msg.target).then((result) => ({ result }));
-  else if (msg.type === "translateBatch") job = translateBatch(msg.texts, msg.target);
   else if (msg.type === "wordInfo") job = getWordInfo(msg.word).then((info) => ({ info }));
   else if (msg.type === "checkSavedWord") job = checkSavedWord(msg, sender).then((result) => result);
   else if (msg.type === "openSavedWords") {

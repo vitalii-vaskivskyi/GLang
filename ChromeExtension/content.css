@@ -50,9 +50,9 @@ html.dualsubs-hide-native .fp-subtitle {
 #dualsubs-overlay .dualsubs-tr {
   color: inherit;
   font-size: calc(var(--ds-size) * 0.85);
+  height: calc(1.32em + 4px);
 }
-#dualsubs-overlay .dualsubs-en:empty,
-#dualsubs-overlay .dualsubs-tr:empty {
+#dualsubs-overlay .dualsubs-en:empty {
   display: none;
 }
 
