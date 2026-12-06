@@ -59,6 +59,11 @@
   td.word { color: #ede9fe; font-size: 15px; font-weight: 750; }
   td.small { color: var(--muted); font-size: 12px; white-space: nowrap; }
   td.context-cell { min-width: 180px; max-width: 300px; color: #cbd5e1; font-size: 12px; }
+  .occurrence-row > td { padding: 8px 18px 16px; background: rgba(15, 23, 42, .65); }
+  .occurrence-table { border: 1px solid var(--border); border-radius: 9px; overflow: hidden; font-size: 12px; }
+  .occurrence-table th, .occurrence-table td { padding: 9px 10px; }
+  .occurrence-table th { background: rgba(255,255,255,.025); }
+  .occurrence-table tr:last-child td { border-bottom: 0; }
   a { color: #c4b5fd; text-decoration: none; word-break: break-all; }
   a:hover { color: #ddd6fe; text-decoration: underline; }
   button {
@@ -73,13 +78,18 @@
   }
   button:hover { border-color: rgba(248, 113, 113, 0.38); background: rgba(127, 29, 29, 0.24); }
   button:disabled { opacity: 0.5; cursor: wait; }
-  .action-buttons { display: flex; gap: 6px; flex-wrap: wrap; }
+  .action-buttons { display: flex; gap: 6px; flex-wrap: nowrap; align-items: center; white-space: nowrap; }
   button.edit-btn, button.details-btn, button.save-btn {
     border-color: rgba(167, 139, 250, 0.3);
     color: #ddd6fe;
     background: rgba(109, 76, 190, 0.2);
   }
+  button.icon-button { display: inline-flex; width: 34px; min-width: 34px; height: 34px; align-items: center; justify-content: center; padding: 0; border-radius: 9px; }
+  button.icon-button svg { display: block; }
+  button.delete-btn { border-color: rgba(248, 113, 113, .2); color: #fda4af; background: rgba(127, 29, 29, .12); }
+  button.delete-btn:hover { border-color: rgba(248, 113, 113, .45); background: rgba(127, 29, 29, .28); }
   button.edit-btn:hover, button.details-btn:hover, button.save-btn:hover { background: rgba(109, 76, 190, 0.35); }
+  button.occurrence-toggle { width: 32px; padding: 0; color: #ddd6fe; font-size: 19px; line-height: 1; }
   button.cancel-btn { border-color: var(--border); color: var(--muted); background: transparent; }
   td input.edit-field, td textarea.edit-field {
     width: 100%; min-width: 90px; height: 36px; padding: 0 9px;
@@ -88,6 +98,8 @@
   }
   td textarea.edit-field { min-height: 72px; height: auto; padding: 8px 9px; resize: vertical; }
   td input.edit-field:focus, td textarea.edit-field:focus { border-color: rgba(167, 139, 250, 0.65); }
+  .detail-field input.edit-field, .detail-field textarea.edit-field { display: block; width: 100%; min-height: 36px; margin-top: 8px; padding: 8px 9px; border: 1px solid var(--border); border-radius: 7px; color: var(--text); background: var(--surface-2); outline: none; font: inherit; }
+  .detail-field textarea.edit-field { min-height: 72px; resize: vertical; }
   dialog { width: min(520px, calc(100% - 32px)); padding: 0; border: 1px solid var(--border); border-radius: 16px; color: var(--text); background: #111827; box-shadow: 0 24px 80px rgba(0,0,0,.5); }
   dialog::backdrop { background: rgba(3, 7, 18, .72); backdrop-filter: blur(3px); }
   .detail-content { padding: 22px; }
@@ -133,7 +145,7 @@
     <div id="msg"></div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Word</th><th>Translation</th><th>Subtitle context</th><th>Page</th><th>Video time</th><th>Saved</th><th>Actions</th></tr></thead>
+        <thead><tr><th></th><th>Word</th><th>Translation</th><th>Subtitle context</th><th>Page</th><th>Video time</th><th>Saved</th><th>Actions</th></tr></thead>
         <tbody id="rows"></tbody>
       </table>
     </div>

@@ -9,32 +9,31 @@ ASP.NET Core minimal API + EF Core + SQL Server **LocalDB** (the database that s
 3. On first start the database `DualSubsDb` is created automatically in `(localdb)\MSSQLLocalDB`.
    Browse it in *View > SQL Server Object Explorer*.
 
-## Table `SavedWords`
+## Saved word model
 | column | meaning |
 |---|---|
 | Id | key |
 | Word / WordKey | word as clicked / lower-cased |
 | SourceLanguage | subtitle language (`en` or `pl`) |
-| Translation | translation shown at save time |
-| Context | subtitle phrase where the word appeared |
-| Url | page address (fragment and tracking params removed; YouTube keeps only `v`) |
-| UrlHash | SHA-256 of Url |
-| VideoTimeSeconds | position in the video |
-| SavedAtUtc | date and time of saving (UTC) |
-
-Unique index on (WordKey, UrlHash, SourceLanguage): a word is stored once per page and source
-language. English and Polish entries can therefore be kept separately for the same page.
+Each `SavedWords` row groups the word by `WordKey` and `SourceLanguage`. Its `SavedWordOccurrences`
+rows retain each translation, subtitle context, movie/page, URL, playback time, and save date.
+English and Polish entries stay separate.
 
 ## Endpoints
-* `POST   /api/saved-words`  `{ "word", "translation", "context", "url", "videoTimeSeconds", "sourceLanguage": "en|pl" }` → 201 created / 200 already saved in that language for that page
-* `GET    /api/saved-words?page=1&pageSize=50&search=&sourceLanguage=en|pl&pageTitle=` → `{ "items", "page", "pageSize", "totalCount", "totalPages" }` (search matches word/translation; page size is capped at 100)
+* `POST   /api/saved-words`  `{ "word", "translation", "context", "url", "videoTimeSeconds", "sourceLanguage": "en|pl" }` → creates or reuses the grouped word and creates a new occurrence
+* `GET    /api/saved-words?page=1&pageSize=50&search=&sourceLanguage=en|pl&pageTitle=` → `{ "items", "page", "pageSize", "totalCount", "totalPages" }`; each item includes its `occurrences` and `latestOccurrence` (search matches word/translation; page size is capped at 100)
+* `GET    /api/saved-words/{id}/occurrences?page=1&pageSize=50` → paged occurrences for a grouped word
 * `GET    /api/saved-words/page-titles?sourceLanguage=en|pl` → distinct page titles for the language dropdown
-* `GET    /api/saved-words/status?word=&url=&sourceLanguage=en|pl`
-* `PUT    /api/saved-words/{id}`  `{ "word", "translation", "context" }` → updated entry; 409 if that word already exists for the page
-* `DELETE /api/saved-words/{id}`
+* `GET    /api/saved-words/status?word=&url=&sourceLanguage=en|pl&videoTimeSeconds=` → checks this word at this video time
+* `PUT    /api/saved-words/{id}`  `{ "word" }` → updates the grouped word
+* `PUT/DELETE /api/saved-word-occurrences/{id}` → edits translation/context or removes one occurrence
+* `DELETE /api/saved-words/{id}` → removes the grouped word and all occurrences
 * `POST   /api/translate` `{ "text", "source": "en|pl", "target": "uk" }` → `{ "translatedText" }` (`source` defaults to `en`)
 
 Each Minimal API route is registered from its own file in `SavedWordsApi/Endpoints`.
+
+Migration `20261206220000_GroupSavedWordOccurrences` drops and recreates the saved-word tables;
+existing saved words are intentionally discarded.
 
 ## Translation
 The API uses QuickMT with CTranslate2 INT8 CPU inference. English is translated directly to Ukrainian.

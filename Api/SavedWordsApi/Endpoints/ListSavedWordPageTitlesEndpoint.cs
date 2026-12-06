@@ -11,18 +11,18 @@ public static class ListSavedWordPageTitlesEndpoint
         var api = endpoints.MapGroup("/api/saved-words");
         api.MapGet("/page-titles", async (string? sourceLanguage, AppDbContext db) =>
         {
-            var query = db.SavedWords.AsNoTracking();
+            var query = db.SavedWordOccurrences.AsNoTracking();
             if (!string.IsNullOrWhiteSpace(sourceLanguage))
             {
                 var language = sourceLanguage.Trim().ToLowerInvariant();
                 if (language is not ("en" or "pl"))
                     return (IResult)Results.BadRequest("Source language must be 'en' or 'pl'.");
-                query = query.Where(word => word.SourceLanguage == language);
+                query = query.Where(occurrence => occurrence.SavedWord.SourceLanguage == language);
             }
 
             var titles = await query
-                .Where(word => word.PageTitle != null && word.PageTitle != "")
-                .Select(word => word.PageTitle!)
+                .Where(occurrence => occurrence.PageTitle != null && occurrence.PageTitle != "")
+                .Select(occurrence => occurrence.PageTitle!)
                 .Distinct()
                 .OrderBy(title => title)
                 .ToListAsync();

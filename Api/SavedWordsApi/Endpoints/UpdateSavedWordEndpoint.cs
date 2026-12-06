@@ -16,19 +16,12 @@ public static class UpdateSavedWordEndpoint
             if (word.Length is 0 or > 100)
                 return Results.BadRequest("Word must be 1-100 characters.");
 
-            var entity = await db.SavedWords.FirstOrDefaultAsync(w => w.Id == id);
+            var entity = await db.SavedWords.Include(w => w.Occurrences).FirstOrDefaultAsync(w => w.Id == id);
             if (entity is null)
                 return Results.NotFound();
 
-            var translation = req.Translation?.Trim();
             entity.Word = word;
             entity.WordKey = word.ToLowerInvariant();
-            entity.Translation = string.IsNullOrEmpty(translation) ? null : translation[..Math.Min(translation.Length, 500)];
-            if (req.Context is not null)
-            {
-                var context = req.Context.Trim();
-                entity.Context = string.IsNullOrEmpty(context) ? null : context[..Math.Min(context.Length, 1000)];
-            }
 
             try
             {
@@ -36,10 +29,10 @@ public static class UpdateSavedWordEndpoint
             }
             catch (DbUpdateException)
             {
-                return Results.Conflict("This word is already saved for the same page.");
+                return Results.Conflict("This word is already in the vocabulary for this language.");
             }
 
-            return Results.Ok(SavedWordDto.From(entity, alreadySaved: false));
+            return Results.Ok(SavedWordDto.From(entity));
         });
         return endpoints;
     }

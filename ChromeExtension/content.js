@@ -865,12 +865,12 @@
 
     const [tr, savedResponse] = await Promise.all([
       translateText(word),
-      bg({ type: "checkSavedWord", word, sourceLanguage: settings.source, pageUrl: location.href }),
+      bg({ type: "checkSavedWord", word, sourceLanguage: settings.source, pageUrl: location.href, videoTimeSeconds: primary ? primary.currentTime : 0 }),
     ]);
     if (tipBox.dataset.word !== word) return;
     translation.textContent = tr || "?";
 
-    let savedId = savedResponse.ok ? savedResponse.id : null;
+    let savedId = savedResponse.ok ? savedResponse.occurrenceId : null;
     const renderSavedState = () => {
       const isSaved = !!savedId;
       btn.textContent = isSaved ? "✓" : "♡";
@@ -899,10 +899,10 @@
         videoTimeSeconds: primary ? primary.currentTime : 0,
       });
       if (r.ok) {
-        savedId = r.id;
+        savedId = r.occurrenceId;
         if (!savedId) {
-          const current = await bg({ type: "checkSavedWord", word, sourceLanguage: settings.source, pageUrl: location.href });
-          savedId = current.ok ? current.id : null;
+          const current = await bg({ type: "checkSavedWord", word, sourceLanguage: settings.source, pageUrl: location.href, videoTimeSeconds: primary ? primary.currentTime : 0 });
+          savedId = current.ok ? current.occurrenceId : null;
         }
         renderSavedState();
       }

@@ -14,7 +14,7 @@ public static class ListSavedWordsEndpoint
         {
             var currentPage = Math.Max(1, page ?? 1);
             var size = Math.Clamp(pageSize ?? 50, 1, 100);
-            var query = db.SavedWords.AsNoTracking();
+            IQueryable<SavedWord> query = db.SavedWords.AsNoTracking().Include(word => word.Occurrences);
             if (!string.IsNullOrWhiteSpace(sourceLanguage))
             {
                 var language = sourceLanguage.Trim().ToLowerInvariant();
@@ -23,24 +23,24 @@ public static class ListSavedWordsEndpoint
                 query = query.Where(w => w.SourceLanguage == language);
             }
             if (!string.IsNullOrWhiteSpace(pageTitle))
-                query = query.Where(w => w.PageTitle == pageTitle);
+                query = query.Where(w => w.Occurrences.Any(occurrence => occurrence.PageTitle == pageTitle));
             if (!string.IsNullOrWhiteSpace(search))
             {
                 var key = search.Trim().ToLowerInvariant();
                 query = query.Where(w => w.WordKey.Contains(key) ||
-                    (w.Translation != null && w.Translation.Contains(key)));
+                    w.Occurrences.Any(occurrence => occurrence.Translation != null && occurrence.Translation.Contains(key)));
             }
 
             var totalCount = await query.CountAsync();
             var totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)size));
             var skip = (int)Math.Min((long)(currentPage - 1) * size, int.MaxValue);
             var rows = await query
-                .OrderByDescending(w => w.SavedAtUtc)
+                .OrderByDescending(w => w.Occurrences.Max(occurrence => occurrence.SavedAtUtc))
                 .ThenByDescending(w => w.Id)
                 .Skip(skip)
                 .Take(size)
                 .ToListAsync();
-            var items = rows.Select(w => SavedWordDto.From(w, alreadySaved: false)).ToArray();
+            var items = rows.Select(SavedWordDto.From).ToArray();
             return Results.Ok(new PagedSavedWordsResponse(items, currentPage, size, totalCount, totalPages));
         });
         return endpoints;

@@ -132,22 +132,22 @@ async function saveWord(msg, sender) {
   }
   if (!res.ok) throw new Error(res.status === 400 ? (await res.text()).slice(0, 80) : "Server error " + res.status);
   const data = await res.json();
-  return { alreadySaved: !!data.alreadySaved, id: data.id || null };
+  return { alreadySaved: !!data.alreadySaved, id: data.id || null, occurrenceId: data.occurrenceId || null };
 }
 
 async function checkSavedWord(msg, sender) {
   const { serverUrl } = await chrome.storage.sync.get({ serverUrl: DEFAULT_SERVER });
   const url = (sender.tab && sender.tab.url) || msg.pageUrl;
   try {
-    const params = new URLSearchParams({ word: msg.word, url, sourceLanguage: msg.sourceLanguage || "en" });
+    const params = new URLSearchParams({ word: msg.word, url, sourceLanguage: msg.sourceLanguage || "en", videoTimeSeconds: String(msg.videoTimeSeconds || 0) });
     const res = await fetch(
       (serverUrl || DEFAULT_SERVER).replace(/\/+$/, "") + "/api/saved-words/status?" + params
     );
-    if (!res.ok) return { alreadySaved: false, id: null };
+    if (!res.ok) return { alreadySaved: false, id: null, occurrenceId: null };
     const data = await res.json();
-    return { alreadySaved: !!data.alreadySaved, id: data.id || null };
+    return { alreadySaved: !!data.alreadySaved, id: data.id || null, occurrenceId: data.occurrenceId || null };
   } catch (e) {
-    return { alreadySaved: false, id: null };
+    return { alreadySaved: false, id: null, occurrenceId: null };
   }
 }
 
@@ -155,7 +155,7 @@ async function removeSavedWord(id) {
   const { serverUrl } = await chrome.storage.sync.get({ serverUrl: DEFAULT_SERVER });
   let res;
   try {
-    res = await fetch((serverUrl || DEFAULT_SERVER).replace(/\/+$/, "") + "/api/saved-words/" + encodeURIComponent(id), {
+    res = await fetch((serverUrl || DEFAULT_SERVER).replace(/\/+$/, "") + "/api/saved-word-occurrences/" + encodeURIComponent(id), {
       method: "DELETE",
     });
   } catch (e) {

@@ -25,18 +25,13 @@ public static class CreateSavedWordEndpoint
 
             var wordKey = word.ToLowerInvariant();
             var urlHash = UrlNormalizer.Hash(url);
-            var existing = await db.SavedWords.FirstOrDefaultAsync(w => w.WordKey == wordKey && w.UrlHash == urlHash && w.SourceLanguage == sourceLanguage);
-            if (existing is not null)
-                return Results.Ok(SavedWordDto.From(existing, alreadySaved: true));
+            var entry = await db.SavedWords.FirstOrDefaultAsync(w => w.WordKey == wordKey && w.SourceLanguage == sourceLanguage);
 
             var translation = req.Translation?.Trim();
             var context = req.Context?.Trim();
             var pageTitle = req.PageTitle?.Trim();
-            var entity = new SavedWord
+            var occurrence = new SavedWordOccurrence
             {
-                Word = word,
-                WordKey = wordKey,
-                SourceLanguage = sourceLanguage,
                 Translation = string.IsNullOrEmpty(translation) ? null : translation[..Math.Min(translation.Length, 500)],
                 Context = string.IsNullOrEmpty(context) ? null : context[..Math.Min(context.Length, 1000)],
                 PageTitle = string.IsNullOrEmpty(pageTitle) ? null : pageTitle[..Math.Min(pageTitle.Length, 300)],
@@ -46,21 +41,56 @@ public static class CreateSavedWordEndpoint
                 SavedAtUtc = DateTime.UtcNow
             };
 
-            db.SavedWords.Add(entity);
-            try
+            if (entry is null)
             {
+                entry = new SavedWord { Word = word, WordKey = wordKey, SourceLanguage = sourceLanguage };
+                entry.Occurrences.Add(occurrence);
+                db.SavedWords.Add(entry);
+                try
+                {
+                    await db.SaveChangesAsync();
+                }
+                catch (DbUpdateException)
+                {
+                    db.Entry(occurrence).State = EntityState.Detached;
+                    db.Entry(entry).State = EntityState.Detached;
+                    entry = await db.SavedWords.FirstOrDefaultAsync(w => w.WordKey == wordKey && w.SourceLanguage == sourceLanguage);
+                    if (entry is null)
+                        throw;
+                    occurrence = NewOccurrence(req, entry.Id, url, urlHash, translation, context, pageTitle);
+                    db.SavedWordOccurrences.Add(occurrence);
+                    await db.SaveChangesAsync();
+                }
+            }
+            else
+            {
+                occurrence.SavedWordId = entry.Id;
+                db.SavedWordOccurrences.Add(occurrence);
                 await db.SaveChangesAsync();
             }
-            catch (DbUpdateException)
-            {
-                existing = await db.SavedWords.FirstOrDefaultAsync(w => w.WordKey == wordKey && w.UrlHash == urlHash && w.SourceLanguage == sourceLanguage);
-                if (existing is not null)
-                    return Results.Ok(SavedWordDto.From(existing, alreadySaved: true));
-                throw;
-            }
 
-            return Results.Created($"/api/saved-words/{entity.Id}", SavedWordDto.From(entity, alreadySaved: false));
+            return Results.Created($"/api/saved-words/{entry.Id}/occurrences/{occurrence.Id}",
+                new SaveWordResponse(entry.Id, occurrence.Id, AlreadySaved: false));
         });
         return endpoints;
     }
+
+    private static SavedWordOccurrence NewOccurrence(
+        SaveWordRequest request,
+        int savedWordId,
+        string url,
+        string urlHash,
+        string? translation,
+        string? context,
+        string? pageTitle) => new()
+    {
+        SavedWordId = savedWordId,
+        Translation = string.IsNullOrEmpty(translation) ? null : translation[..Math.Min(translation.Length, 500)],
+        Context = string.IsNullOrEmpty(context) ? null : context[..Math.Min(context.Length, 1000)],
+        PageTitle = string.IsNullOrEmpty(pageTitle) ? null : pageTitle[..Math.Min(pageTitle.Length, 300)],
+        Url = url,
+        UrlHash = urlHash,
+        VideoTimeSeconds = Math.Max(0, double.IsFinite(request.VideoTimeSeconds) ? request.VideoTimeSeconds : 0),
+        SavedAtUtc = DateTime.UtcNow
+    };
 }

@@ -51,6 +51,9 @@ app.MapCreateSavedWordEndpoint();
 app.MapGetSavedWordStatusEndpoint();
 app.MapListSavedWordsEndpoint();
 app.MapListSavedWordPageTitlesEndpoint();
+app.MapListSavedWordOccurrencesEndpoint();
+app.MapDeleteSavedWordOccurrenceEndpoint();
+app.MapUpdateSavedWordOccurrenceEndpoint();
 app.MapUpdateSavedWordEndpoint();
 app.MapDeleteSavedWordEndpoint();
 

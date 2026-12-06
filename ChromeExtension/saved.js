@@ -59,8 +59,80 @@ function makeButton(label, className, onClick) {
   button.type = "button";
   button.className = className;
   button.textContent = label;
+  if (className.includes("occurrence-toggle")) {
+    button.title = "Show occurrences";
+    button.setAttribute("aria-label", button.title);
+  }
   button.addEventListener("click", onClick);
   return button;
+}
+
+const iconPaths = {
+  view: ["M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z", "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z"],
+  edit: ["M12 20h9", "M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"],
+  delete: ["M3 6h18", "M8 6V4h8v2", "m19 6-1 14H6L5 6", "M10 11v5", "M14 11v5"],
+  down: ["m6 9 6 6 6-6"],
+  up: ["m6 15 6-6 6 6"],
+  close: ["m18 6-12 12", "m6 6 12 12"],
+};
+
+function renderIcon(button, name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  for (const [key, value] of Object.entries({ viewBox: "0 0 24 24", width: "17", height: "17", fill: "none", stroke: "currentColor", "stroke-width": "1.8", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg.setAttribute(key, value);
+  for (const d of iconPaths[name] || []) {
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  button.replaceChildren(svg);
+}
+
+function makeIconButton(icon, label, className, onClick) {
+  const button = makeButton("", `icon-button ${className || ""}`, onClick);
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  renderIcon(button, icon);
+  return button;
+}
+
+function toggleOccurrences(word, row) {
+  const existing = row.nextElementSibling;
+  if (existing?.classList.contains("occurrence-row")) {
+    existing.remove();
+    return;
+  }
+  const occurrences = word.occurrences || [];
+  const detailRow = document.createElement("tr");
+  detailRow.className = "occurrence-row";
+  const detailCell = document.createElement("td");
+  detailCell.colSpan = 8;
+  const table = document.createElement("table");
+  table.className = "occurrence-table";
+  const head = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  for (const label of ["Movie / page", "Translation", "Subtitle context", "Time", "Saved"]) {
+    const th = document.createElement("th");
+    th.textContent = label;
+    headRow.append(th);
+  }
+  head.append(headRow);
+  const body = document.createElement("tbody");
+  for (const occurrence of occurrences) {
+    const itemRow = document.createElement("tr");
+    const sourceCell = document.createElement("td");
+    const source = document.createElement("a");
+    source.href = linkWithTime(occurrence.url, occurrence.videoTimeSeconds);
+    source.target = "_blank";
+    source.rel = "noreferrer";
+    source.textContent = occurrence.pageTitle || occurrence.url;
+    sourceCell.append(source);
+    itemRow.append(sourceCell, cell(occurrence.translation || ""), cell(occurrence.context || "", "context-cell"), cell(fmtTime(occurrence.videoTimeSeconds), "small"), cell(new Date(occurrence.savedAtUtc).toLocaleString(), "small"));
+    body.append(itemRow);
+  }
+  table.append(head, body);
+  detailCell.append(table);
+  detailRow.append(detailCell);
+  row.after(detailRow);
 }
 
 function showDetails(word) {
@@ -76,7 +148,7 @@ function showDetails(word) {
   wordTitle.id = "detailsWord";
   wordTitle.textContent = word.word;
   title.append(eyebrow, wordTitle);
-  heading.append(title, makeButton("Close", "detail-close", () => detailsDialog.close()));
+  heading.append(title, makeIconButton("close", "Close", "detail-close", () => detailsDialog.close()));
 
   const grid = document.createElement("div");
   grid.className = "detail-grid";
@@ -102,22 +174,91 @@ function showDetails(word) {
     grid.append(field);
   };
 
-  addField("Translation", word.translation);
+  const latest = word.latestOccurrence || {};
+  const translations = [...new Set((word.occurrences || []).map((occurrence) => occurrence.translation).filter(Boolean))].join(", ");
+  addField("Translation", translations);
   addField("Word language", word.sourceLanguage === "pl" ? "Polish" : "English");
-  addField("Subtitle context", word.context, true);
-  addField("Video time", fmtTime(word.videoTimeSeconds));
-  addField("Source page", word.pageTitle || "Untitled", true);
-  addField("Source URL", word.url, true, true);
-  addField("Saved", new Date(word.savedAtUtc).toLocaleString(), true);
+  addField("Subtitle context", word.occurrenceCount > 1 ? "" : latest.context, true);
+  addField("Video time", word.occurrenceCount > 1 ? "" : fmtTime(latest.videoTimeSeconds || 0));
+  addField("Source page", word.occurrenceCount > 1 ? "" : latest.pageTitle || "Untitled", true);
+  addField("Source URL", latest.url, true, true);
+  addField("Occurrences", String(word.occurrenceCount || 0), true);
+  const list = document.createElement("section");
+  list.className = "detail-grid";
+  const headingRow = document.createElement("h3");
+  headingRow.textContent = "Every occurrence";
+  list.append(headingRow);
+  for (const occurrence of word.occurrences || []) {
+      const item = document.createElement("div");
+      item.className = "detail-field wide";
+      const source = document.createElement("a");
+      source.href = linkWithTime(occurrence.url, occurrence.videoTimeSeconds);
+      source.target = "_blank";
+      source.rel = "noreferrer";
+      source.textContent = `${occurrence.pageTitle || "Untitled"} · ${fmtTime(occurrence.videoTimeSeconds)}`;
+      const context = document.createElement("p");
+      context.textContent = [occurrence.translation, occurrence.context].filter(Boolean).join(" — ");
+      const actions = document.createElement("div");
+      actions.className = "action-buttons";
+      const edit = makeIconButton("edit", "Edit occurrence", "edit-btn", () => {
+        const translation = document.createElement("input");
+        translation.className = "edit-field";
+        translation.maxLength = 500;
+        translation.placeholder = "Translation";
+        translation.value = occurrence.translation || "";
+        const subtitle = document.createElement("textarea");
+        subtitle.className = "edit-field";
+        subtitle.maxLength = 1000;
+        subtitle.placeholder = "Subtitle context";
+        subtitle.value = occurrence.context || "";
+        const save = makeButton("Save", "save-btn", async () => {
+          save.disabled = true;
+          try {
+            const response = await api(`/api/saved-word-occurrences/${occurrence.id}`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ translation: translation.value, context: subtitle.value }),
+            });
+            if (!response.ok) throw new Error("Could not update occurrence.");
+            const updated = await response.json();
+            word.occurrences = word.occurrences.map((entry) => entry.id === updated.id ? updated : entry);
+            word.latestOccurrence = word.occurrences[0] || null;
+            detailsDialog.close();
+            showDetails(word);
+            await load();
+          } catch (error) {
+            save.disabled = false;
+            msg.textContent = error instanceof Error ? error.message : "Could not update occurrence.";
+          }
+        });
+        const cancel = makeButton("Cancel", "cancel-btn", () => showDetails(word));
+        item.replaceChild(translation, context);
+        item.insertBefore(subtitle, actions);
+        actions.replaceChildren(save, cancel, remove);
+      });
+      const remove = makeIconButton("delete", "Remove occurrence", "cancel-btn", async () => {
+        const deleted = await api(`/api/saved-word-occurrences/${occurrence.id}`, { method: "DELETE" });
+        if (!deleted.ok && deleted.status !== 404) { msg.textContent = "Could not remove occurrence."; return; }
+        word.occurrences = word.occurrences.filter((item) => item.id !== occurrence.id);
+        word.occurrenceCount = word.occurrences.length;
+        detailsDialog.close();
+        await load();
+        showDetails(word);
+      });
+      actions.append(edit, remove);
+      item.append(source, context, actions);
+      list.append(item);
+  }
   detailsContent.append(heading, grid);
+  detailsContent.append(list);
   detailsDialog.showModal();
 }
 
 function beginEdit(word, row) {
-  const wordCell = row.cells[0];
-  const translationCell = row.cells[1];
-  const contextCell = row.cells[2];
-  const actionsCell = row.cells[6];
+  const wordCell = row.cells[1];
+  const translationCell = row.cells[2];
+  const contextCell = row.cells[3];
+  const actionsCell = row.cells[7];
   const wordInput = document.createElement("input");
   wordInput.className = "edit-field";
   wordInput.maxLength = 100;
@@ -127,13 +268,13 @@ function beginEdit(word, row) {
   const translationInput = document.createElement("input");
   translationInput.className = "edit-field";
   translationInput.maxLength = 500;
-  translationInput.value = word.translation || "";
+  translationInput.value = word.latestOccurrence?.translation || "";
   translationInput.setAttribute("aria-label", "Translation");
 
   const contextInput = document.createElement("textarea");
   contextInput.className = "edit-field";
   contextInput.maxLength = 1000;
-  contextInput.value = word.context || "";
+  contextInput.value = word.latestOccurrence?.context || "";
   contextInput.setAttribute("aria-label", "Subtitle context");
 
   wordCell.textContent = "";
@@ -164,6 +305,14 @@ function beginEdit(word, row) {
       if (!response.ok) {
         const detail = await response.text();
         throw new Error(detail || `Server error ${response.status}`);
+      }
+      if (word.latestOccurrence) {
+        const occurrenceResponse = await api("/api/saved-word-occurrences/" + word.latestOccurrence.id, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ translation: translationInput.value, context: contextInput.value }),
+        });
+        if (!occurrenceResponse.ok) throw new Error("Could not update occurrence details.");
       }
       load();
     } catch (error) {
@@ -215,25 +364,47 @@ async function load() {
   rows.textContent = "";
   for (const w of list) {
     const tr = document.createElement("tr");
-    tr.append(cell(w.word, "word"), cell(w.translation || ""), cell(w.context || "", "context-cell"));
+    const latest = w.latestOccurrence || {};
+    const occurrenceCell = document.createElement("td");
+    if (w.occurrenceCount > 1) {
+      const occurrenceButton = makeIconButton("down", "Show occurrences", "details-btn occurrence-toggle", async (event) => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+          await toggleOccurrences(w, tr);
+          const expanded = tr.nextElementSibling?.classList.contains("occurrence-row");
+          button.title = expanded ? "Hide occurrences" : "Show occurrences";
+          button.setAttribute("aria-label", button.title);
+          renderIcon(button, expanded ? "up" : "down");
+        } catch (error) {
+          msg.textContent = error instanceof Error ? error.message : "Could not load occurrences.";
+        } finally {
+          button.disabled = false;
+        }
+      });
+      occurrenceCell.append(occurrenceButton);
+    }
+    tr.append(occurrenceCell);
+    const translations = [...new Set((w.occurrences || []).map((occurrence) => occurrence.translation).filter(Boolean))].join(", ");
+    tr.append(cell(w.word, "word"), cell(translations), cell(w.occurrenceCount > 1 ? "" : latest.context || "", "context-cell"));
 
     const page = document.createElement("td");
     const a = document.createElement("a");
-    a.href = linkWithTime(w.url, w.videoTimeSeconds);
+    a.href = linkWithTime(latest.url || "", latest.videoTimeSeconds || 0);
     a.target = "_blank";
     a.rel = "noreferrer";
-    a.textContent = w.pageTitle || w.url.replace(/^https?:\/\//, "");
-    a.title = w.url;
+    a.textContent = w.occurrenceCount > 1 ? "" : latest.pageTitle || (latest.url || "").replace(/^https?:\/\//, "");
+    a.title = latest.url || "";
     page.append(a);
-    tr.append(page, cell(fmtTime(w.videoTimeSeconds), "small"), cell(new Date(w.savedAtUtc).toLocaleString(), "small"));
+    tr.append(page, cell(w.occurrenceCount > 1 ? "" : fmtTime(latest.videoTimeSeconds || 0), "small"), cell(new Date(w.lastSavedAtUtc).toLocaleString(), "small"));
 
     const actionsCell = document.createElement("td");
     const actions = document.createElement("div");
     actions.className = "action-buttons";
     actions.append(
-      makeButton("Details", "details-btn", () => showDetails(w)),
-      makeButton("Edit", "edit-btn", () => beginEdit(w, tr)),
-      makeButton("Delete", "", async (event) => {
+      makeIconButton("view", "View details", "details-btn", () => showDetails(w)),
+      makeIconButton("edit", "Edit word", "edit-btn", () => beginEdit(w, tr)),
+      makeIconButton("delete", "Delete saved word", "delete-btn", async (event) => {
         const button = event.currentTarget;
         button.disabled = true;
         try {

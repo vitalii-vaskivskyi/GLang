@@ -21,16 +21,24 @@ import {
   View,
 } from "react-native";
 
-type SavedWord = {
+type SavedWordOccurrence = {
   id: number;
-  word: string;
-  sourceLanguage?: "en" | "pl";
   translation: string | null;
   context: string | null;
   pageTitle: string | null;
   url: string;
   videoTimeSeconds: number;
   savedAtUtc: string;
+};
+
+type SavedWord = {
+  id: number;
+  word: string;
+  sourceLanguage?: "en" | "pl";
+  occurrenceCount: number;
+  latestOccurrence: SavedWordOccurrence | null;
+  lastSavedAtUtc: string;
+  occurrences: SavedWordOccurrence[];
 };
 
 const STORAGE_KEY = "dual-subs-api-url";
@@ -50,7 +58,7 @@ function formatTime(seconds: number) {
     : `${minutes}:${String(secs).padStart(2, "0")}`;
 }
 
-function sourceUrl(item: SavedWord) {
+function sourceUrl(item: SavedWordOccurrence) {
   try {
     const url = new URL(item.url);
     if (/(^|\.)youtube\.com$/.test(url.hostname) || url.hostname === "youtu.be") {
@@ -85,6 +93,8 @@ export default function App() {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [selectedWord, setSelectedWord] = useState<SavedWord | null>(null);
+  const [occurrences, setOccurrences] = useState<SavedWordOccurrence[]>([]);
+  const [editingOccurrenceId, setEditingOccurrenceId] = useState<number | null>(null);
   const [editMode, setEditMode] = useState(false);
   const [wordDraft, setWordDraft] = useState("");
   const [translationDraft, setTranslationDraft] = useState("");
@@ -182,17 +192,18 @@ export default function App() {
 
   const openWordDetails = (item: SavedWord) => {
     setSelectedWord(item);
+    setOccurrences(item.occurrences || []);
     setEditMode(false);
     setWordDraft(item.word);
-    setTranslationDraft(item.translation || "");
-    setContextDraft(item.context || "");
+    setTranslationDraft(item.latestOccurrence?.translation || "");
+    setContextDraft(item.latestOccurrence?.context || "");
   };
 
   const startEditingWord = (item: SavedWord) => {
     setSelectedWord(item);
     setWordDraft(item.word);
-    setTranslationDraft(item.translation || "");
-    setContextDraft(item.context || "");
+    setTranslationDraft(item.latestOccurrence?.translation || "");
+    setContextDraft(item.latestOccurrence?.context || "");
     setEditMode(true);
   };
 
@@ -215,14 +226,47 @@ export default function App() {
         const detail = await response.text();
         throw new Error(detail || `Server returned ${response.status}.`);
       }
+      let updatedOccurrence = selectedWord.latestOccurrence;
+      if (selectedWord.latestOccurrence) {
+        const occurrenceResponse = await fetch(`${normalizeBaseUrl(apiUrl)}/api/saved-word-occurrences/${selectedWord.latestOccurrence.id}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ translation: translationDraft, context: contextDraft }),
+        });
+        if (!occurrenceResponse.ok) throw new Error(`Could not update occurrence (${occurrenceResponse.status}).`);
+        updatedOccurrence = await occurrenceResponse.json() as SavedWordOccurrence;
+      }
       const updated = await response.json() as SavedWord;
-      setItems((current) => current.map((item) => item.id === updated.id ? updated : item));
-      setSelectedWord(updated);
+      const currentUpdated = { ...updated, latestOccurrence: updatedOccurrence };
+      setItems((current) => current.map((item) => item.id === updated.id ? currentUpdated : item));
+      setSelectedWord(currentUpdated);
       setEditMode(false);
     } catch (saveError) {
       Alert.alert("Could not update word", errorMessage(saveError));
     } finally {
       setSavingEdit(false);
+    }
+  };
+
+  const saveOccurrenceEdits = async (occurrenceId: number) => {
+    try {
+      const response = await fetch(`${normalizeBaseUrl(apiUrl)}/api/saved-word-occurrences/${occurrenceId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ translation: translationDraft, context: contextDraft }),
+      });
+      if (!response.ok) throw new Error(`Server returned ${response.status}.`);
+      const updated = await response.json() as SavedWordOccurrence;
+      const nextOccurrences = occurrences.map((occurrence) => occurrence.id === occurrenceId ? updated : occurrence);
+      setOccurrences(nextOccurrences);
+      setItems((current) => current.map((item) => item.id === selectedWord?.id
+        ? { ...item, occurrences: nextOccurrences,
+            latestOccurrence: nextOccurrences[0] || null }
+        : item));
+      if (selectedWord) setSelectedWord({ ...selectedWord, occurrences: nextOccurrences, latestOccurrence: nextOccurrences[0] || null });
+      setEditingOccurrenceId(null);
+    } catch (saveError) {
+      Alert.alert("Could not update occurrence", errorMessage(saveError));
     }
   };
 
@@ -269,33 +313,36 @@ export default function App() {
         </View>
       </View>
 
-      {item.translation ? <Text style={styles.translation}>{item.translation}</Text> : null}
-      {item.context ? <Text style={styles.contextPreview} numberOfLines={2}>“{item.context}”</Text> : null}
+      {item.occurrences.map((occurrence) => occurrence.translation).filter((value): value is string => !!value).filter((value, index, values) => values.indexOf(value) === index).length > 0
+        ? <Text style={styles.translation}>{item.occurrences.map((occurrence) => occurrence.translation).filter((value): value is string => !!value).filter((value, index, values) => values.indexOf(value) === index).join(", ")}</Text>
+        : null}
+      {item.occurrenceCount === 1 && item.latestOccurrence?.context ? <Text style={styles.contextPreview} numberOfLines={2}>“{item.latestOccurrence.context}”</Text> : null}
+      <Text style={styles.savedDate}>{item.occurrenceCount} occurrence{item.occurrenceCount === 1 ? "" : "s"}</Text>
 
-      <Pressable
+      {item.occurrenceCount === 1 ? <Pressable
         accessibilityRole="link"
-        onPress={() => void openSource(item)}
+        onPress={() => item.latestOccurrence && void openSource(item.latestOccurrence)}
         style={({ pressed }) => [styles.source, pressed && styles.sourcePressed]}
       >
         <View style={styles.sourceIcon}><Text style={styles.sourceIconText}>↗</Text></View>
         <View style={styles.sourceCopy}>
-          <Text numberOfLines={1} style={styles.sourceTitle}>{item.pageTitle || "Open source video"}</Text>
-          <Text numberOfLines={1} style={styles.sourceUrl}>{item.url.replace(/^https?:\/\//, "")}</Text>
+          <Text numberOfLines={1} style={styles.sourceTitle}>{item.latestOccurrence?.pageTitle || "Open source video"}</Text>
+          <Text numberOfLines={1} style={styles.sourceUrl}>{item.latestOccurrence?.url.replace(/^https?:\/\//, "") || ""}</Text>
         </View>
-        <Text style={styles.timePill}>{formatTime(item.videoTimeSeconds)}</Text>
-      </Pressable>
+        <Text style={styles.timePill}>{formatTime(item.latestOccurrence?.videoTimeSeconds || 0)}</Text>
+      </Pressable> : null}
       <Text style={styles.savedDate}>
-        Saved {new Date(item.savedAtUtc).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
+        Saved {new Date(item.lastSavedAtUtc).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
       </Text>
       <View style={styles.cardActions}>
-        <Pressable style={({ pressed }) => [styles.cardAction, pressed && styles.pressed]} onPress={() => openWordDetails(item)}>
-          <Text style={styles.cardActionText}>Details</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="View saved word details" style={({ pressed }) => [styles.cardAction, pressed && styles.pressed]} onPress={() => openWordDetails(item)}>
+          <Text style={styles.cardActionText}>◉  Details</Text>
         </Pressable>
-        <Pressable style={({ pressed }) => [styles.cardAction, pressed && styles.pressed]} onPress={() => startEditingWord(item)}>
-          <Text style={styles.cardActionText}>Edit</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Edit saved word" style={({ pressed }) => [styles.cardAction, pressed && styles.pressed]} onPress={() => startEditingWord(item)}>
+          <Text style={styles.cardActionText}>✎  Edit</Text>
         </Pressable>
-        <Pressable style={({ pressed }) => [styles.cardAction, styles.deleteAction, pressed && styles.pressed]} onPress={() => deleteWord(item)} disabled={busyId === item.id}>
-          {busyId === item.id ? <ActivityIndicator size="small" color={colors.red} /> : <Text style={styles.deleteActionText}>Delete</Text>}
+        <Pressable accessibilityRole="button" accessibilityLabel="Delete saved word" style={({ pressed }) => [styles.cardAction, styles.deleteAction, pressed && styles.pressed]} onPress={() => deleteWord(item)} disabled={busyId === item.id}>
+          {busyId === item.id ? <ActivityIndicator size="small" color={colors.red} /> : <Text style={styles.deleteActionText}>⌫  Delete</Text>}
         </Pressable>
       </View>
     </View>
@@ -538,8 +585,8 @@ export default function App() {
                       style={({ pressed }) => [styles.modalSecondaryButton, pressed && styles.pressed]}
                       onPress={() => {
                         setWordDraft(selectedWord.word);
-                        setTranslationDraft(selectedWord.translation || "");
-                        setContextDraft(selectedWord.context || "");
+                        setTranslationDraft(selectedWord.latestOccurrence?.translation || "");
+                        setContextDraft(selectedWord.latestOccurrence?.context || "");
                         setEditMode(false);
                       }}
                       disabled={savingEdit}
@@ -559,28 +606,63 @@ export default function App() {
                 <View>
                   <View style={styles.modalDetailRow}>
                     <Text style={styles.modalLabel}>Translation</Text>
-                    <Text style={styles.modalDetailValue}>{selectedWord.translation || "—"}</Text>
+                    <Text style={styles.modalDetailValue}>{[...new Set(occurrences.map((occurrence) => occurrence.translation).filter(Boolean))].join(", ") || "—"}</Text>
                   </View>
                   <View style={styles.modalDetailRow}>
                     <Text style={styles.modalLabel}>Subtitle context</Text>
-                    <Text style={styles.modalDetailValue}>{selectedWord.context || "No subtitle context saved"}</Text>
+                    <Text style={styles.modalDetailValue}>{selectedWord.occurrenceCount > 1 ? "" : selectedWord.latestOccurrence?.context || "No subtitle context saved"}</Text>
                   </View>
                   <View style={styles.modalDetailRow}>
                     <Text style={styles.modalLabel}>Source page</Text>
-                    <Text style={styles.modalDetailValue}>{selectedWord.pageTitle || "Untitled page"}</Text>
+                    <Text style={styles.modalDetailValue}>{selectedWord.occurrenceCount > 1 ? "" : selectedWord.latestOccurrence?.pageTitle || "Untitled page"}</Text>
                   </View>
                   <View style={styles.modalDetailRow}>
                     <Text style={styles.modalLabel}>Source URL</Text>
-                    <Text style={[styles.modalDetailValue, styles.modalLink]} selectable onPress={() => void openSource(selectedWord)}>{selectedWord.url}</Text>
+                    <Text style={[styles.modalDetailValue, styles.modalLink]} selectable onPress={() => selectedWord.occurrenceCount === 1 && selectedWord.latestOccurrence && void openSource(selectedWord.latestOccurrence)}>{selectedWord.occurrenceCount > 1 ? "" : selectedWord.latestOccurrence?.url || "—"}</Text>
                   </View>
                   <View style={styles.modalDetailRow}>
                     <Text style={styles.modalLabel}>Video time</Text>
-                    <Text style={styles.modalDetailValue}>{formatTime(selectedWord.videoTimeSeconds)}</Text>
+                    <Text style={styles.modalDetailValue}>{selectedWord.occurrenceCount > 1 ? "" : formatTime(selectedWord.latestOccurrence?.videoTimeSeconds || 0)}</Text>
                   </View>
                   <View style={styles.modalDetailRow}>
                     <Text style={styles.modalLabel}>Saved</Text>
-                    <Text style={styles.modalDetailValue}>{new Date(selectedWord.savedAtUtc).toLocaleString()}</Text>
+                    <Text style={styles.modalDetailValue}>{new Date(selectedWord.lastSavedAtUtc).toLocaleString()} · {selectedWord.occurrenceCount} total</Text>
                   </View>
+                  {occurrences.map((occurrence) => (
+                    <View key={occurrence.id} style={styles.modalDetailRow}>
+                      <Text style={styles.modalLabel}>{occurrence.pageTitle || "Untitled page"} · {formatTime(occurrence.videoTimeSeconds)}</Text>
+                      {editingOccurrenceId === occurrence.id ? (
+                        <View>
+                          <TextInput value={translationDraft} onChangeText={setTranslationDraft} style={styles.modalInput} placeholder="Translation" placeholderTextColor={colors.placeholder} />
+                          <TextInput value={contextDraft} onChangeText={setContextDraft} style={[styles.modalInput, styles.contextInput]} placeholder="Subtitle context" placeholderTextColor={colors.placeholder} multiline textAlignVertical="top" />
+                        </View>
+                      ) : <Text style={styles.modalDetailValue}>{occurrence.translation || "—"}{occurrence.context ? `\n“${occurrence.context}”` : ""}</Text>}
+                      <View style={styles.modalActions}>
+                        <Pressable style={styles.modalSecondaryButton} onPress={() => void openSource(occurrence)}><Text style={styles.modalSecondaryText}>Open source</Text></Pressable>
+                        {editingOccurrenceId === occurrence.id ? (
+                          <Pressable style={styles.modalSecondaryButton} onPress={() => void saveOccurrenceEdits(occurrence.id)}><Text style={styles.modalSecondaryText}>Save</Text></Pressable>
+                        ) : (
+                          <Pressable style={styles.modalSecondaryButton} onPress={() => {
+                            setTranslationDraft(occurrence.translation || "");
+                            setContextDraft(occurrence.context || "");
+                            setEditingOccurrenceId(occurrence.id);
+                          }}><Text style={styles.modalSecondaryText}>✎ Edit</Text></Pressable>
+                        )}
+                        <Pressable style={styles.modalSecondaryButton} onPress={async () => {
+                          const result = await fetch(`${normalizeBaseUrl(apiUrl)}/api/saved-word-occurrences/${occurrence.id}`, { method: "DELETE" });
+                          if (!result.ok && result.status !== 404) { Alert.alert("Could not remove occurrence"); return; }
+                          const remaining = occurrences.filter((item) => item.id !== occurrence.id);
+                          setOccurrences(remaining);
+                          setItems((current) => current.map((item) => item.id === selectedWord.id
+                            ? { ...item, occurrences: remaining, occurrenceCount: remaining.length,
+                                latestOccurrence: remaining[0] || null,
+                                lastSavedAtUtc: remaining[0]?.savedAtUtc || item.lastSavedAtUtc }
+                            : item));
+                          if (!remaining.length) { setSelectedWord(null); setItems((current) => current.filter((item) => item.id !== selectedWord.id)); }
+                        }}><Text style={styles.modalSecondaryText}>Remove</Text></Pressable>
+                      </View>
+                    </View>
+                  ))}
                   <View style={styles.modalActions}>
                     <Pressable
                       style={({ pressed }) => [styles.modalSecondaryButton, pressed && styles.pressed]}
