@@ -9,7 +9,7 @@ def main():
         import sentencepiece
 
         model_directory = sys.argv[1]
-        translator = ctranslate2.Translator(
+        english_ukrainian_model = ctranslate2.Translator(
             model_directory,
             device="cpu",
             compute_type="int8",
@@ -20,6 +20,19 @@ def main():
         )
         target_tokenizer = sentencepiece.SentencePieceProcessor(
             model_file=f"{model_directory}/tgt.spm.model"
+        )
+        polish_english_directory = f"{model_directory}/pl-en"
+        polish_english_model = ctranslate2.Translator(
+            polish_english_directory,
+            device="cpu",
+            compute_type="int8",
+            inter_threads=1,
+        )
+        polish_tokenizer = sentencepiece.SentencePieceProcessor(
+            model_file=f"{polish_english_directory}/src.spm.model"
+        )
+        english_tokenizer = sentencepiece.SentencePieceProcessor(
+            model_file=f"{polish_english_directory}/tgt.spm.model"
         )
         print(json.dumps({"ready": True}), flush=True)
     except Exception as exc:
@@ -33,8 +46,17 @@ def main():
                 line = line[1:]
             request = json.loads(line)
             text = request.get("text", request.get("Text", ""))
-            tokens = source_tokenizer.encode(text, out_type=str) + ["</s>"]
-            result = translator.translate_batch(
+            source_language = request.get("sourceLanguage", request.get("SourceLanguage", "en"))
+            if source_language == "pl":
+                polish_tokens = polish_tokenizer.encode(text, out_type=str) + ["</s>"]
+                polish_result = polish_english_model.translate_batch(
+                    [polish_tokens], beam_size=4, max_decoding_length=128
+                )
+                english_text = english_tokenizer.decode(polish_result[0].hypotheses[0])
+                tokens = source_tokenizer.encode(english_text, out_type=str) + ["</s>"]
+            else:
+                tokens = source_tokenizer.encode(text, out_type=str) + ["</s>"]
+            result = english_ukrainian_model.translate_batch(
                 [tokens], beam_size=4, max_decoding_length=128
             )
             translated = target_tokenizer.decode(result[0].hypotheses[0])

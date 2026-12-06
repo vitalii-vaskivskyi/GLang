@@ -26,14 +26,14 @@ public sealed class QuickMtTranslator : ITranslationService, IDisposable
         _workerPath = workerPath;
     }
 
-    public string TranslateEnglishToUkrainian(string text)
+    public string TranslateToUkrainian(string text, string sourceLanguage)
     {
         lock (_gate)
         {
             EnsureWorkerStarted();
             try
             {
-                _input!.WriteLine(JsonSerializer.Serialize(new WorkerRequest(text), JsonOptions));
+                _input!.WriteLine(JsonSerializer.Serialize(new WorkerRequest(text, sourceLanguage), JsonOptions));
                 _input.Flush();
                 var responseLine = _output!.ReadLineAsync().WaitAsync(TranslationTimeout).GetAwaiter().GetResult();
                 if (responseLine is null)
@@ -70,6 +70,12 @@ public sealed class QuickMtTranslator : ITranslationService, IDisposable
 
         var requiredFiles = new[] { "model.bin", "config.json", "src.spm.model", "tgt.spm.model" };
         var missing = requiredFiles.Where(file => !File.Exists(Path.Combine(_modelDirectory, file))).ToArray();
+        var polishModelDirectory = Path.Combine(_modelDirectory, "pl-en");
+        var missingPolishFiles = requiredFiles
+            .Where(file => !File.Exists(Path.Combine(polishModelDirectory, file)))
+            .Select(file => $"pl-en\\{file}")
+            .ToArray();
+        missing = missing.Concat(missingPolishFiles).ToArray();
         if (missing.Length != 0)
             throw new TranslationModelUnavailableException(
                 $"QuickMT is not installed in '{_modelDirectory}'. Missing: {string.Join(", ", missing)}. Run Api\\install-quickmt-model.ps1.");
@@ -152,6 +158,6 @@ public sealed class QuickMtTranslator : ITranslationService, IDisposable
             StopWorker();
     }
 
-    private sealed record WorkerRequest(string Text);
+    private sealed record WorkerRequest(string Text, string SourceLanguage);
     private sealed record WorkerResponse(bool Ready = false, string? TranslatedText = null, string? Error = null);
 }

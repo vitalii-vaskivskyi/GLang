@@ -1,5 +1,6 @@
 const DEFAULTS = {
   enabled: true,
+  source: "en",
   target: "uk",
   fontSize: 26,
   showEnglish: true,
@@ -46,7 +47,7 @@ fileInput.addEventListener("change", async () => {
     // goes to every frame of the tab; the frame that contains the video picks it up
     chrome.tabs.sendMessage(tabs[0].id, { type: "loadSubs", text, name: file.name }, () => {
       void chrome.runtime.lastError;
-      status.textContent = "Sent “" + file.name + "” to the page.";
+      status.textContent = "Subtitle file loaded: " + file.name;
     });
   });
 });

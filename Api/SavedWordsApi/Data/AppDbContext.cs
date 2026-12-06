@@ -13,6 +13,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         {
             e.Property(x => x.Word).HasMaxLength(100).IsRequired();
             e.Property(x => x.WordKey).HasMaxLength(100).IsRequired();
+            e.Property(x => x.SourceLanguage).HasMaxLength(2).HasDefaultValue("en").IsRequired();
             e.Property(x => x.Translation).HasMaxLength(500);
             e.Property(x => x.Context).HasMaxLength(1000);
             e.Property(x => x.PageTitle).HasMaxLength(300);
@@ -21,7 +22,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 
             // The same word may be saved many times, but only once per page.
             // Saving it from another site/page creates another row.
-            e.HasIndex(x => new { x.WordKey, x.UrlHash }).IsUnique();
+            e.HasIndex(x => new { x.WordKey, x.UrlHash, x.SourceLanguage }).IsUnique();
             e.HasIndex(x => x.SavedAtUtc);
         });
     }

@@ -42,6 +42,9 @@
   }
   input[type="search"]:focus { border-color: rgba(167, 139, 250, 0.65); box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.1); }
   #count { color: var(--muted); font-size: 13px; }
+  .categories { display: flex; gap: 8px; margin: 0 0 14px; }
+  .category-btn { border-color: var(--border); color: var(--muted); background: transparent; }
+  .category-btn.active { border-color: rgba(167, 139, 250, 0.45); color: #ddd6fe; background: rgba(109, 76, 190, 0.24); }
   .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.18); }
   table { border-collapse: collapse; width: 100%; }
   th, td { text-align: left; padding: 13px 14px; border-bottom: 1px solid var(--border); vertical-align: middle; }
@@ -115,6 +118,10 @@
     <div class="bar">
       <input id="search" type="search" placeholder="Search your vocabulary…">
       <span id="count"></span>
+    </div>
+    <div class="categories" role="tablist" aria-label="Saved word language">
+      <button class="category-btn active" type="button" role="tab" aria-selected="true" data-language="en">English words</button>
+      <button class="category-btn" type="button" role="tab" aria-selected="false" data-language="pl">Polish words</button>
     </div>
     <div id="msg"></div>
     <div class="table-wrap">

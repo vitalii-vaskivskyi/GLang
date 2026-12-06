@@ -21,9 +21,13 @@ public static class TranslateEndpoint
                 if (text.Length > 2000)
                     return Results.BadRequest("Text must be 2000 characters or fewer.");
                 if (!string.Equals(req.Target, "uk", StringComparison.OrdinalIgnoreCase))
-                    return Results.BadRequest("This translation prototype supports English to Ukrainian only (target: uk).");
+                    return Results.BadRequest("Supported target language: Ukrainian (target: uk).");
 
-                translatedText = translator.TranslateEnglishToUkrainian(text);
+                var sourceLanguage = string.IsNullOrWhiteSpace(req.Source) ? "en" : req.Source.Trim().ToLowerInvariant();
+                if (sourceLanguage is not ("en" or "pl"))
+                    return Results.BadRequest("Supported source languages: English (en) and Polish (pl).");
+
+                translatedText = translator.TranslateToUkrainian(text, sourceLanguage);
                 return Results.Ok(new TranslateResponse(translatedText));
             }
             catch (TranslationModelUnavailableException ex)
@@ -33,6 +37,10 @@ public static class TranslateEndpoint
                     title: "Translation model is not installed",
                     detail: ex.Message);
             }
+            catch (NotSupportedException ex)
+            {
+                return Results.BadRequest(ex.Message);
+            }
             catch (ArgumentException ex)
             {
                 return Results.BadRequest(ex.Message);
@@ -40,8 +48,8 @@ public static class TranslateEndpoint
             finally
             {
                 logger.LogInformation(
-                    "POST /api/translate handled in {ElapsedMilliseconds} ms.\n{OriginalText} => {TranslatedText}",
-                    stopwatch.Elapsed.TotalMilliseconds, text, translatedText);
+                    "POST /api/translate handled in {ElapsedMilliseconds} ms ({SourceLanguage} to uk).\n{OriginalText} => {TranslatedText}",
+                    stopwatch.Elapsed.TotalMilliseconds, req.Source ?? "en", text, translatedText);
             }
         });
         return endpoints;

@@ -15,8 +15,11 @@ public sealed class TranslateGemmaOnnxTranslator : ITranslationService, IDisposa
         _modelDirectory = modelDirectory;
     }
 
-    public string TranslateEnglishToUkrainian(string text)
+    public string TranslateToUkrainian(string text, string sourceLanguage)
     {
+        if (!string.Equals(sourceLanguage, "en", StringComparison.OrdinalIgnoreCase))
+            throw new NotSupportedException("TranslateGemmaOnnxTranslator supports English-to-Ukrainian only.");
+
         lock (_gate)
         {
             EnsureModelLoaded();

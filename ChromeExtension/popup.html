@@ -178,8 +178,15 @@
   </header>
   <div class="card">
     <label><span class="control-label">Enabled</span><input type="checkbox" id="enabled"></label>
-    <label><span class="control-label">Show English</span><input type="checkbox" id="showEnglish"></label>
+    <label><span class="control-label">Show original subtitle</span><input type="checkbox" id="showEnglish"></label>
     <label><span class="control-label">Show translation</span><input type="checkbox" id="showTranslation"></label>
+    <label>
+      <span class="control-label">Subtitle language</span>
+      <select id="source">
+        <option value="en">English</option>
+        <option value="pl">Polski</option>
+      </select>
+    </label>
     <label>
       <span class="control-label">Translate to</span>
       <select id="target">
@@ -197,7 +204,7 @@
   </div>
   <div class="card">
     <label><span class="control-label">API server</span><input type="text" id="serverUrl"></label>
-    <div class="hint">Translation prototype: English to Ukrainian, running inside this API.</div>
+    <div class="hint">Polish subtitles are translated through English to Ukrainian.</div>
   </div>
   <div class="actions">
     <button class="action" id="saved">Saved words</button>

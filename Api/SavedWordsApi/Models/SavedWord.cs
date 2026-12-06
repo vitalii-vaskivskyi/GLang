@@ -10,6 +10,9 @@ public class SavedWord
     /// <summary>Lower-cased word, used to tell "Word" and "word" apart from other words.</summary>
     public string WordKey { get; set; } = "";
 
+    /// <summary>Language of the saved subtitle word: English (en) or Polish (pl).</summary>
+    public string SourceLanguage { get; set; } = "en";
+
     public string? Translation { get; set; }
 
     /// <summary>The subtitle phrase in which the saved word appeared.</summary>

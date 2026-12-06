@@ -19,12 +19,18 @@ public sealed class MarianOnnxTranslator : ITranslationService, IDisposable
         _modelDirectory = modelDirectory;
     }
 
-    public string TranslateEnglishToUkrainian(string text)
+    public string TranslateToUkrainian(string text, string sourceLanguage)
     {
+        if (!string.Equals(sourceLanguage, "en", StringComparison.OrdinalIgnoreCase))
+            throw new NotSupportedException("MarianOnnxTranslator supports English-to-Ukrainian only.");
+
         lock (_gate)
         {
             _engine ??= new Engine(_modelDirectory);
-            return _engine.Translate(text);
+            var translation = _engine.Translate(text);
+            if (string.IsNullOrWhiteSpace(translation))
+                throw new InvalidDataException("Marian produced an empty English-to-Ukrainian translation.");
+            return translation;
         }
     }
 

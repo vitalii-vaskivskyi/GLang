@@ -10,15 +10,15 @@ async function getTranslateConfig() {
   };
 }
 
-function translationCacheKey(serverUrl, target, text) {
-  return serverUrl + "|" + target + "|" + text;
+function translationCacheKey(serverUrl, source, target, text) {
+  return serverUrl + "|" + source + "|" + target + "|" + text;
 }
 
-async function requestApiTranslation(text, target, config) {
+async function requestApiTranslation(text, source, target, config) {
   const res = await fetch(config.serverUrl + "/api/translate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text, target }),
+    body: JSON.stringify({ text, source, target }),
   });
   if (!res.ok) {
     const contentType = res.headers.get("Content-Type") || "";
@@ -35,8 +35,8 @@ async function requestApiTranslation(text, target, config) {
   return data.translatedText;
 }
 
-function requestTranslation(text, target, config) {
-  const request = translateRequestQueue.then(() => requestApiTranslation(text, target, config));
+function requestTranslation(text, source, target, config) {
+  const request = translateRequestQueue.then(() => requestApiTranslation(text, source, target, config));
   translateRequestQueue = request.catch(() => {});
   return request;
 }
@@ -46,11 +46,11 @@ function remember(key, value) {
   cache.set(key, value);
 }
 
-async function translate(text, target, config) {
+async function translate(text, source, target, config) {
   config = config || await getTranslateConfig();
-  const key = translationCacheKey(config.serverUrl, target, text);
+  const key = translationCacheKey(config.serverUrl, source, target, text);
   if (cache.has(key)) return cache.get(key);
-  const result = await requestTranslation(text, target, config);
+  const result = await requestTranslation(text, source, target, config);
   remember(key, result);
   return result;
 }
@@ -119,6 +119,7 @@ async function saveWord(msg, sender) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         word: msg.word,
+        sourceLanguage: msg.sourceLanguage || "en",
         translation: msg.translation,
         context: msg.context,
         pageTitle: (sender.tab && sender.tab.title) || msg.pageTitle,
@@ -138,7 +139,7 @@ async function checkSavedWord(msg, sender) {
   const { serverUrl } = await chrome.storage.sync.get({ serverUrl: DEFAULT_SERVER });
   const url = (sender.tab && sender.tab.url) || msg.pageUrl;
   try {
-    const params = new URLSearchParams({ word: msg.word, url });
+    const params = new URLSearchParams({ word: msg.word, url, sourceLanguage: msg.sourceLanguage || "en" });
     const res = await fetch(
       (serverUrl || DEFAULT_SERVER).replace(/\/+$/, "") + "/api/saved-words/status?" + params
     );
@@ -180,11 +181,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return;
   }
   let job;
-  if (msg.type === "translate") job = translate(msg.text, msg.target).then((result) => ({ result }));
+  if (msg.type === "translate") job = translate(msg.text, msg.source || "en", msg.target).then((result) => ({ result }));
   else if (msg.type === "wordInfo") job = getWordInfo(msg.word).then((info) => ({ info }));
   else if (msg.type === "checkSavedWord") job = checkSavedWord(msg, sender).then((result) => result);
   else if (msg.type === "openSavedWords") {
-    const url = chrome.runtime.getURL("saved.html") + "?search=" + encodeURIComponent(msg.word || "");
+    const url = chrome.runtime.getURL("saved.html") + "?search=" + encodeURIComponent(msg.word || "") +
+      "&sourceLanguage=" + encodeURIComponent(msg.sourceLanguage || "en");
     chrome.tabs.create({ url });
     sendResponse({ ok: true });
     return;

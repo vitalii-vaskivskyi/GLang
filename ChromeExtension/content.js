@@ -5,6 +5,7 @@
   const IS_YT = /(^|\.)youtube\.com$/.test(location.hostname);
   const DEFAULTS = {
     enabled: true,
+    source: "en",
     target: "uk",
     fontSize: 26,
     showEnglish: true,
@@ -39,6 +40,10 @@
   const recentFail = new Map();
 
   chrome.storage.sync.get(DEFAULTS, (s) => {
+    if (!["en", "pl"].includes(s.source)) {
+      s.source = "en";
+      chrome.storage.sync.set({ source: "en" });
+    }
     if (s.target !== "uk") {
       s.target = "uk";
       chrome.storage.sync.set({ target: "uk" });
@@ -50,7 +55,7 @@
     for (const k in changes) settings[k] = changes[k].newValue;
     applySettings();
     shownKey = "";
-    if ("target" in changes || "serverUrl" in changes) {
+    if ("source" in changes || "target" in changes || "serverUrl" in changes) {
       trByText.clear();
       recentFail.clear();
       startPreload();
@@ -78,7 +83,7 @@
     if (trByText.has(text)) return Promise.resolve(trByText.get(text));
     if (inflight.has(text)) return inflight.get(text);
     if ((recentFail.get(text) || 0) > Date.now() - 5000) return Promise.resolve("");
-    const p = bg({ type: "translate", text, target: settings.target }).then((r) => {
+    const p = bg({ type: "translate", text, source: settings.source, target: settings.target }).then((r) => {
       inflight.delete(text);
       if (r.ok && r.result) {
         trByText.set(text, r.result);
@@ -860,7 +865,7 @@
 
     const [tr, savedResponse] = await Promise.all([
       translateText(word),
-      bg({ type: "checkSavedWord", word, pageUrl: location.href }),
+      bg({ type: "checkSavedWord", word, sourceLanguage: settings.source, pageUrl: location.href }),
     ]);
     if (tipBox.dataset.word !== word) return;
     translation.textContent = tr || "?";
@@ -886,6 +891,7 @@
       const r = await bg({
         type: "saveWord",
         word,
+        sourceLanguage: settings.source,
         translation: tr || "",
         context: (enEl?.textContent || "").replace(/\s+/g, " ").trim(),
         pageTitle: document.title,
@@ -895,7 +901,7 @@
       if (r.ok) {
         savedId = r.id;
         if (!savedId) {
-          const current = await bg({ type: "checkSavedWord", word, pageUrl: location.href });
+          const current = await bg({ type: "checkSavedWord", word, sourceLanguage: settings.source, pageUrl: location.href });
           savedId = current.ok ? current.id : null;
         }
         renderSavedState();
@@ -907,7 +913,7 @@
       }
       positionTip(span);
     });
-    viewBtn.addEventListener("click", () => bg({ type: "openSavedWords", word }));
+    viewBtn.addEventListener("click", () => bg({ type: "openSavedWords", word, sourceLanguage: settings.source }));
     removeBtn.addEventListener("click", async () => {
       if (!savedId) return;
       removeBtn.disabled = true;

@@ -24,6 +24,7 @@ import {
 type SavedWord = {
   id: number;
   word: string;
+  sourceLanguage?: "en" | "pl";
   translation: string | null;
   context: string | null;
   pageTitle: string | null;
@@ -71,6 +72,7 @@ export default function App() {
   const [urlDraft, setUrlDraft] = useState(DEFAULT_API);
   const [showSettings, setShowSettings] = useState(false);
   const [items, setItems] = useState<SavedWord[]>([]);
+  const [category, setCategory] = useState<"en" | "pl">("en");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -131,12 +133,13 @@ export default function App() {
 
   const visibleItems = useMemo(() => {
     const needle = search.trim().toLocaleLowerCase();
-    if (!needle) return items;
-    return items.filter((item) =>
-      [item.word, item.translation, item.context, item.pageTitle, item.url]
-        .some((value) => value?.toLocaleLowerCase().includes(needle)),
-    );
-  }, [items, search]);
+    return items.filter((item) => {
+      if ((item.sourceLanguage || "en") !== category) return false;
+      if (!needle) return true;
+      return [item.word, item.translation, item.context, item.pageTitle, item.url]
+        .some((value) => value?.toLocaleLowerCase().includes(needle));
+    });
+  }, [items, search, category]);
 
   const saveServerAddress = async () => {
     const normalized = normalizeBaseUrl(urlDraft);
@@ -170,7 +173,7 @@ export default function App() {
     if (!selectedWord) return;
     const updatedWord = wordDraft.trim();
     if (!updatedWord) {
-      Alert.alert("Word required", "Enter the English word before saving.");
+      Alert.alert("Word required", `Enter the ${selectedWord.sourceLanguage === "pl" ? "Polish" : "English"} word before saving.`);
       return;
     }
     Keyboard.dismiss();
@@ -341,7 +344,27 @@ export default function App() {
               <Text style={styles.countLabel}>{search.trim() ? "MATCHING WORDS" : "WORDS COLLECTED"}</Text>
             </View>
             <View style={styles.statDivider} />
-            <View style={styles.languageTag}><View style={styles.languageDot} /><Text style={styles.languageText}>EN  →  UK</Text></View>
+            <View style={styles.languageTag}><View style={styles.languageDot} /><Text style={styles.languageText}>{category.toUpperCase()}  →  UK</Text></View>
+          </View>
+
+          <View style={styles.categoryTabs}>
+            {(["en", "pl"] as const).map((language) => {
+              const active = category === language;
+              const languageCount = items.filter((item) => (item.sourceLanguage || "en") === language).length;
+              return (
+                <Pressable
+                  key={language}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => setCategory(language)}
+                  style={({ pressed }) => [styles.categoryTab, active && styles.categoryTabActive, pressed && styles.pressed]}
+                >
+                  <Text style={[styles.categoryTabText, active && styles.categoryTabTextActive]}>
+                    {language === "en" ? "English" : "Polish"} · {languageCount}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
 
           <View style={styles.searchBox}>
@@ -425,7 +448,7 @@ export default function App() {
               <ScrollView keyboardShouldPersistTaps="handled" style={styles.modalScroll} contentContainerStyle={styles.modalScrollContent}>
               {editMode ? (
                 <View>
-                  <Text style={styles.modalLabel}>English word</Text>
+                  <Text style={styles.modalLabel}>{selectedWord.sourceLanguage === "pl" ? "Polish word" : "English word"}</Text>
                   <TextInput
                     value={wordDraft}
                     onChangeText={setWordDraft}
@@ -578,6 +601,11 @@ const styles = StyleSheet.create({
   languageTag: { flexDirection: "row", alignItems: "center", gap: 7, backgroundColor: colors.mint, paddingHorizontal: 11, paddingVertical: 8, borderRadius: 20 },
   languageDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#37a977" },
   languageText: { color: "#34825f", fontSize: 10, fontWeight: "800", letterSpacing: 0.6 },
+  categoryTabs: { flexDirection: "row", gap: 8, marginBottom: 14 },
+  categoryTab: { flex: 1, minHeight: 40, alignItems: "center", justifyContent: "center", borderRadius: 11, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line },
+  categoryTabActive: { backgroundColor: colors.accentLight, borderColor: colors.accent },
+  categoryTabText: { color: colors.muted, fontSize: 12, fontWeight: "700" },
+  categoryTabTextActive: { color: colors.accent },
   searchBox: { minHeight: 51, borderRadius: 14, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, flexDirection: "row", alignItems: "center", paddingHorizontal: 14, marginBottom: 16 },
   searchIcon: { color: colors.muted, fontSize: 24, lineHeight: 27, marginRight: 9 },
   searchInput: { flex: 1, minWidth: 0, color: colors.ink, fontSize: 13, paddingVertical: 12 },

@@ -5,6 +5,15 @@ const count = document.getElementById("count");
 const search = document.getElementById("search");
 const detailsDialog = document.getElementById("detailsDialog");
 const detailsContent = document.getElementById("detailsContent");
+const categoryButtons = [...document.querySelectorAll(".category-btn")];
+let selectedLanguage = "en";
+const requestedLanguage = new URLSearchParams(location.search).get("sourceLanguage");
+if (requestedLanguage === "en" || requestedLanguage === "pl") selectedLanguage = requestedLanguage;
+categoryButtons.forEach((button) => {
+  const active = button.dataset.language === selectedLanguage;
+  button.classList.toggle("active", active);
+  button.setAttribute("aria-selected", String(active));
+});
 
 async function api(path, options) {
   const { serverUrl } = await chrome.storage.sync.get({ serverUrl: DEFAULT_SERVER });
@@ -88,6 +97,7 @@ function showDetails(word) {
   };
 
   addField("Translation", word.translation);
+  addField("Word language", word.sourceLanguage === "pl" ? "Polish" : "English");
   addField("Subtitle context", word.context, true);
   addField("Video time", fmtTime(word.videoTimeSeconds));
   addField("Source page", word.pageTitle || "Untitled", true);
@@ -177,8 +187,9 @@ async function load() {
     msg.textContent = "Server error " + res.status;
     return;
   }
-  const list = await res.json();
-  count.textContent = list.length + " saved";
+  const allWords = await res.json();
+  const list = allWords.filter((word) => (word.sourceLanguage || "en") === selectedLanguage);
+  count.textContent = list.length + (selectedLanguage === "pl" ? " Polish saved" : " English saved");
   rows.textContent = "";
   for (const w of list) {
     const tr = document.createElement("tr");
@@ -220,6 +231,17 @@ async function load() {
 }
 
 let timer;
+categoryButtons.forEach((button) => {
+  button.addEventListener("click", () => {
+    selectedLanguage = button.dataset.language;
+    categoryButtons.forEach((tab) => {
+      const active = tab === button;
+      tab.classList.toggle("active", active);
+      tab.setAttribute("aria-selected", String(active));
+    });
+    load();
+  });
+});
 const initialSearch = new URLSearchParams(location.search).get("search") ||
   new URLSearchParams(location.search).get("word");
 if (initialSearch) {

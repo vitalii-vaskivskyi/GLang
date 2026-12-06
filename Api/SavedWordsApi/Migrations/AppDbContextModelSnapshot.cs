@@ -32,6 +32,12 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
             b.Property<DateTime>("SavedAtUtc")
                 .HasColumnType("datetime2");
 
+            b.Property<string>("SourceLanguage")
+                .IsRequired()
+                .HasMaxLength(2)
+                .HasDefaultValue("en")
+                .HasColumnType("nvarchar(2)");
+
             b.Property<string>("Translation")
                 .HasMaxLength(500)
                 .HasColumnType("nvarchar(500)");
@@ -65,7 +71,7 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
 
             b.HasIndex("SavedAtUtc");
 
-            b.HasIndex("WordKey", "UrlHash")
+            b.HasIndex("WordKey", "UrlHash", "SourceLanguage")
                 .IsUnique();
 
             b.ToTable("SavedWords");
