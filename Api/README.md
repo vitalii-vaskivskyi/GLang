@@ -35,15 +35,17 @@ different page or site creates another row.
 Each Minimal API route is registered from its own file in `SavedWordsApi/Endpoints`.
 
 ## Translation
-The API uses the INT8 ONNX export of Helsinki-NLP Opus-MT English-to-Ukrainian. It runs locally
-in the API process; `POST /api/translate` is unchanged.
+The API uses the QuickMT English-to-Ukrainian model with CTranslate2 INT8 CPU inference. A small
+Python worker stays loaded between requests; the API endpoint and browser extension remain unchanged.
 
-1. Run `Api\download-en-uk-model.ps1` in PowerShell. It downloads the encoder, decoder, and
-   tokenizer files to `%LOCALAPPDATA%\DualSubs\Translation\en-uk-int8` and verifies their SHA-256
-   hashes. The export is pinned to a specific Hugging Face revision; weights are not stored in Git.
-2. Start the API. The model loads lazily on the first translation request. To select another model
-   directory, set `Translation__ModelDirectory`.
-3. The extension continues to use the API URL configured under **Server** in its popup.
+1. Install Python 3, then run `Api\install-quickmt-model.ps1` in PowerShell. It creates an isolated
+   Python environment under `%LOCALAPPDATA%\DualSubs\quickmt-runtime` and downloads the model under
+   `%LOCALAPPDATA%\DualSubs\Translation\quickmt-en-uk` (about 200 MB of CTranslate2 weights).
+2. Start the API. The worker and model load on the first translation request and stay loaded.
+3. Optional settings: `Translation__ModelDirectory` and `Translation__PythonExecutable`.
 
-The ONNX export is [Linguonnx/opus-mt-en-uk-onnx](https://huggingface.co/Linguonnx/opus-mt-en-uk-onnx),
-based on [Helsinki-NLP/opus-mt-en-uk](https://huggingface.co/Helsinki-NLP/opus-mt-en-uk).
+QuickMT's model card reports 32.44 BLEU and 60.52 chrF on FLORES-200 and describes it as a 200M
+parameter translation model. These are model-card benchmark results, not a guarantee for every subtitle.
+The model is licensed CC-BY-4.0; include attribution if redistributing the model or an application bundle.
+See [QuickMT English-to-Ukrainian](https://huggingface.co/quickmt/quickmt-en-uk) and
+[CTranslate2](https://github.com/OpenNMT/CTranslate2).

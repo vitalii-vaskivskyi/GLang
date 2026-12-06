@@ -17,10 +17,20 @@ if (string.IsNullOrWhiteSpace(translationModelDirectory))
 {
     var localApplicationData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
     translationModelDirectory = string.IsNullOrEmpty(localApplicationData)
-        ? Path.Combine(builder.Environment.ContentRootPath, "models", "en-uk-int8")
-        : Path.Combine(localApplicationData, "DualSubs", "Translation", "en-uk-int8");
+        ? Path.Combine(builder.Environment.ContentRootPath, "models", "quickmt-en-uk")
+        : Path.Combine(localApplicationData, "DualSubs", "Translation", "quickmt-en-uk");
 }
-builder.Services.AddSingleton<ITranslationService>(_ => new MarianOnnxTranslator(translationModelDirectory));
+var translationPythonExecutable = builder.Configuration["Translation:PythonExecutable"];
+if (string.IsNullOrWhiteSpace(translationPythonExecutable))
+{
+    var localApplicationData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+    translationPythonExecutable = string.IsNullOrEmpty(localApplicationData)
+        ? "python"
+        : Path.Combine(localApplicationData, "DualSubs", "quickmt-runtime", "Scripts", "python.exe");
+}
+builder.Services.AddSingleton<ITranslationService>(_ =>
+    new QuickMtTranslator(translationModelDirectory, translationPythonExecutable,
+        Path.Combine(AppContext.BaseDirectory, "Translation", "quickmt_worker.py")));
 
 builder.Services.AddCors(options =>
     options.AddDefaultPolicy(policy => policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));

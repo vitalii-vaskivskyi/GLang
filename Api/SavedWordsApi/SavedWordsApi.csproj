@@ -13,4 +13,8 @@
     <PackageReference Include="Microsoft.ML.Tokenizers" Version="3.0.0" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="Translation\quickmt_worker.py" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
