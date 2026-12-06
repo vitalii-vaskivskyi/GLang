@@ -14,6 +14,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(x => x.Word).HasMaxLength(100).IsRequired();
             e.Property(x => x.WordKey).HasMaxLength(100).IsRequired();
             e.Property(x => x.Translation).HasMaxLength(500);
+            e.Property(x => x.Context).HasMaxLength(1000);
             e.Property(x => x.PageTitle).HasMaxLength(300);
             e.Property(x => x.Url).HasMaxLength(2048).IsRequired();
             e.Property(x => x.UrlHash).HasMaxLength(64).IsFixedLength().IsUnicode(false).IsRequired();

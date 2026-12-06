@@ -21,6 +21,10 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
                 .HasColumnType("int")
                 .HasAnnotation("SqlServer:ValueGenerationStrategy", SqlServerValueGenerationStrategy.IdentityColumn);
 
+            b.Property<string>("Context")
+                .HasMaxLength(1000)
+                .HasColumnType("nvarchar(1000)");
+
             b.Property<string>("PageTitle")
                 .HasMaxLength(300)
                 .HasColumnType("nvarchar(300)");

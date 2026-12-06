@@ -26,12 +26,14 @@ public static class CreateSavedWordEndpoint
                 return Results.Ok(SavedWordDto.From(existing, alreadySaved: true));
 
             var translation = req.Translation?.Trim();
+            var context = req.Context?.Trim();
             var pageTitle = req.PageTitle?.Trim();
             var entity = new SavedWord
             {
                 Word = word,
                 WordKey = wordKey,
                 Translation = string.IsNullOrEmpty(translation) ? null : translation[..Math.Min(translation.Length, 500)],
+                Context = string.IsNullOrEmpty(context) ? null : context[..Math.Min(context.Length, 1000)],
                 PageTitle = string.IsNullOrEmpty(pageTitle) ? null : pageTitle[..Math.Min(pageTitle.Length, 300)],
                 Url = url,
                 UrlHash = urlHash,

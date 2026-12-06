@@ -88,6 +88,7 @@ function showDetails(word) {
   };
 
   addField("Translation", word.translation);
+  addField("Subtitle context", word.context, true);
   addField("Video time", fmtTime(word.videoTimeSeconds));
   addField("Source page", word.pageTitle || "Untitled", true);
   addField("Source URL", word.url, true, true);
@@ -99,7 +100,8 @@ function showDetails(word) {
 function beginEdit(word, row) {
   const wordCell = row.cells[0];
   const translationCell = row.cells[1];
-  const actionsCell = row.cells[5];
+  const contextCell = row.cells[2];
+  const actionsCell = row.cells[6];
   const wordInput = document.createElement("input");
   wordInput.className = "edit-field";
   wordInput.maxLength = 100;
@@ -112,10 +114,18 @@ function beginEdit(word, row) {
   translationInput.value = word.translation || "";
   translationInput.setAttribute("aria-label", "Translation");
 
+  const contextInput = document.createElement("textarea");
+  contextInput.className = "edit-field";
+  contextInput.maxLength = 1000;
+  contextInput.value = word.context || "";
+  contextInput.setAttribute("aria-label", "Subtitle context");
+
   wordCell.textContent = "";
   wordCell.append(wordInput);
   translationCell.textContent = "";
   translationCell.append(translationInput);
+  contextCell.textContent = "";
+  contextCell.append(contextInput);
   actionsCell.textContent = "";
   const actions = document.createElement("div");
   actions.className = "action-buttons";
@@ -133,7 +143,7 @@ function beginEdit(word, row) {
       const response = await api("/api/saved-words/" + word.id, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ word: updatedWord, translation: translationInput.value }),
+        body: JSON.stringify({ word: updatedWord, translation: translationInput.value, context: contextInput.value }),
       });
       if (!response.ok) {
         const detail = await response.text();
@@ -172,7 +182,7 @@ async function load() {
   rows.textContent = "";
   for (const w of list) {
     const tr = document.createElement("tr");
-    tr.append(cell(w.word, "word"), cell(w.translation || ""));
+    tr.append(cell(w.word, "word"), cell(w.translation || ""), cell(w.context || "", "context-cell"));
 
     const page = document.createElement("td");
     const a = document.createElement("a");

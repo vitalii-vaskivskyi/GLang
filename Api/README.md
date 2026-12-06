@@ -15,6 +15,7 @@ ASP.NET Core minimal API + EF Core + SQL Server **LocalDB** (the database that s
 | Id | key |
 | Word / WordKey | word as clicked / lower-cased |
 | Translation | translation shown at save time |
+| Context | subtitle phrase where the word appeared |
 | Url | page address (fragment and tracking params removed; YouTube keeps only `v`) |
 | UrlHash | SHA-256 of Url |
 | VideoTimeSeconds | position in the video |
@@ -24,10 +25,10 @@ Unique index on (WordKey, UrlHash): a word is stored once per page, and saving i
 different page or site creates another row.
 
 ## Endpoints
-* `POST   /api/saved-words`  `{ "word", "translation", "url", "videoTimeSeconds" }` → 201 created / 200 already saved for that page
+* `POST   /api/saved-words`  `{ "word", "translation", "context", "url", "videoTimeSeconds" }` → 201 created / 200 already saved for that page
 * `GET    /api/saved-words?search=`
 * `GET    /api/saved-words/status?word=&url=`
-* `PUT    /api/saved-words/{id}`  `{ "word", "translation" }` → updated entry; 409 if that word already exists for the page
+* `PUT    /api/saved-words/{id}`  `{ "word", "translation", "context" }` → updated entry; 409 if that word already exists for the page
 * `DELETE /api/saved-words/{id}`
 * `POST   /api/translate` `{ "text", "target": "uk" }` → `{ "translatedText" }`
 

@@ -12,6 +12,9 @@ public class SavedWord
 
     public string? Translation { get; set; }
 
+    /// <summary>The subtitle phrase in which the saved word appeared.</summary>
+    public string? Context { get; set; }
+
     /// <summary>Title of the page where the word was captured.</summary>
     public string? PageTitle { get; set; }
 

@@ -905,6 +905,7 @@
         type: "saveWord",
         word,
         translation: tr || "",
+        context: (enEl?.textContent || "").replace(/\s+/g, " ").trim(),
         pageTitle: document.title,
         pageUrl: location.href, // the background replaces this with the address of the whole tab
         videoTimeSeconds: primary ? primary.currentTime : 0,

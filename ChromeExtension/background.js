@@ -127,6 +127,7 @@ async function saveWord(msg, sender) {
       body: JSON.stringify({
         word: msg.word,
         translation: msg.translation,
+        context: msg.context,
         pageTitle: (sender.tab && sender.tab.title) || msg.pageTitle,
         url,
         videoTimeSeconds: msg.videoTimeSeconds,

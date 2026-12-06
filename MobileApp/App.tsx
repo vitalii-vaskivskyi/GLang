@@ -13,6 +13,7 @@ import {
   RefreshControl,
   SafeAreaView,
   FlatList,
+  ScrollView,
   StatusBar as NativeStatusBar,
   StyleSheet,
   Text,
@@ -24,6 +25,7 @@ type SavedWord = {
   id: number;
   word: string;
   translation: string | null;
+  context: string | null;
   pageTitle: string | null;
   url: string;
   videoTimeSeconds: number;
@@ -78,6 +80,7 @@ export default function App() {
   const [editMode, setEditMode] = useState(false);
   const [wordDraft, setWordDraft] = useState("");
   const [translationDraft, setTranslationDraft] = useState("");
+  const [contextDraft, setContextDraft] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
 
   useEffect(() => {
@@ -130,7 +133,7 @@ export default function App() {
     const needle = search.trim().toLocaleLowerCase();
     if (!needle) return items;
     return items.filter((item) =>
-      [item.word, item.translation, item.pageTitle, item.url]
+      [item.word, item.translation, item.context, item.pageTitle, item.url]
         .some((value) => value?.toLocaleLowerCase().includes(needle)),
     );
   }, [items, search]);
@@ -152,12 +155,14 @@ export default function App() {
     setEditMode(false);
     setWordDraft(item.word);
     setTranslationDraft(item.translation || "");
+    setContextDraft(item.context || "");
   };
 
   const startEditingWord = (item: SavedWord) => {
     setSelectedWord(item);
     setWordDraft(item.word);
     setTranslationDraft(item.translation || "");
+    setContextDraft(item.context || "");
     setEditMode(true);
   };
 
@@ -174,7 +179,7 @@ export default function App() {
       const response = await fetch(`${normalizeBaseUrl(apiUrl)}/api/saved-words/${selectedWord.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ word: updatedWord, translation: translationDraft }),
+        body: JSON.stringify({ word: updatedWord, translation: translationDraft, context: contextDraft }),
       });
       if (!response.ok) {
         const detail = await response.text();
@@ -235,6 +240,7 @@ export default function App() {
       </View>
 
       {item.translation ? <Text style={styles.translation}>{item.translation}</Text> : null}
+      {item.context ? <Text style={styles.contextPreview} numberOfLines={2}>“{item.context}”</Text> : null}
 
       <Pressable
         accessibilityRole="link"
@@ -416,6 +422,7 @@ export default function App() {
                 </Pressable>
               </View>
 
+              <ScrollView keyboardShouldPersistTaps="handled" style={styles.modalScroll} contentContainerStyle={styles.modalScrollContent}>
               {editMode ? (
                 <View>
                   <Text style={styles.modalLabel}>English word</Text>
@@ -440,12 +447,24 @@ export default function App() {
                     placeholderTextColor={colors.placeholder}
                     textAlignVertical="top"
                   />
+                  <Text style={[styles.modalLabel, styles.modalLabelSpaced]}>Subtitle context</Text>
+                  <TextInput
+                    value={contextDraft}
+                    onChangeText={setContextDraft}
+                    maxLength={1000}
+                    multiline
+                    style={[styles.modalInput, styles.contextInput]}
+                    placeholder="The subtitle where this word appeared"
+                    placeholderTextColor={colors.placeholder}
+                    textAlignVertical="top"
+                  />
                   <View style={styles.modalActions}>
                     <Pressable
                       style={({ pressed }) => [styles.modalSecondaryButton, pressed && styles.pressed]}
                       onPress={() => {
                         setWordDraft(selectedWord.word);
                         setTranslationDraft(selectedWord.translation || "");
+                        setContextDraft(selectedWord.context || "");
                         setEditMode(false);
                       }}
                       disabled={savingEdit}
@@ -466,6 +485,10 @@ export default function App() {
                   <View style={styles.modalDetailRow}>
                     <Text style={styles.modalLabel}>Translation</Text>
                     <Text style={styles.modalDetailValue}>{selectedWord.translation || "—"}</Text>
+                  </View>
+                  <View style={styles.modalDetailRow}>
+                    <Text style={styles.modalLabel}>Subtitle context</Text>
+                    <Text style={styles.modalDetailValue}>{selectedWord.context || "No subtitle context saved"}</Text>
                   </View>
                   <View style={styles.modalDetailRow}>
                     <Text style={styles.modalLabel}>Source page</Text>
@@ -499,6 +522,7 @@ export default function App() {
                   </View>
                 </View>
               )}
+              </ScrollView>
             </View>
           ) : null}
         </KeyboardAvoidingView>
@@ -565,6 +589,7 @@ const styles = StyleSheet.create({
   wordIndex: { color: "#b0b4c3", fontSize: 10, fontWeight: "800", letterSpacing: 0.5 },
   wordTitle: { color: colors.ink, fontSize: 19, lineHeight: 25, fontWeight: "700", letterSpacing: -0.3, flexShrink: 1 },
   translation: { color: colors.accent, fontSize: 14, fontWeight: "600", marginLeft: 29, marginTop: 2, marginBottom: 12 },
+  contextPreview: { color: "#686d81", fontSize: 12, fontStyle: "italic", lineHeight: 17, marginLeft: 29, marginTop: -7, marginBottom: 11 },
   source: { flexDirection: "row", alignItems: "center", borderTopWidth: 1, borderTopColor: "#f0f1f5", paddingTop: 11, gap: 9 },
   sourcePressed: { opacity: 0.65 },
   sourceIcon: { width: 29, height: 29, borderRadius: 9, backgroundColor: colors.accentLight, alignItems: "center", justifyContent: "center" },
@@ -596,7 +621,9 @@ const styles = StyleSheet.create({
   configureButton: { alignSelf: "flex-start", marginTop: 10, paddingHorizontal: 11, paddingVertical: 8, borderRadius: 9, backgroundColor: colors.accent },
   configureButtonText: { color: "white", fontSize: 11, fontWeight: "700" },
   modalBackdrop: { flex: 1, justifyContent: "center", padding: 22, backgroundColor: "rgba(18, 20, 38, 0.48)" },
-  modalCard: { width: "100%", maxWidth: 480, alignSelf: "center", padding: 20, borderRadius: 20, backgroundColor: colors.surface, shadowColor: "#17182b", shadowOpacity: 0.18, shadowRadius: 24, shadowOffset: { width: 0, height: 12 }, elevation: 8 },
+  modalCard: { width: "100%", maxWidth: 480, maxHeight: "90%", alignSelf: "center", padding: 20, borderRadius: 20, backgroundColor: colors.surface, shadowColor: "#17182b", shadowOpacity: 0.18, shadowRadius: 24, shadowOffset: { width: 0, height: 12 }, elevation: 8 },
+  modalScroll: { flexShrink: 1 },
+  modalScrollContent: { paddingBottom: 2 },
   modalHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 18 },
   modalHeadingCopy: { flex: 1, minWidth: 0 },
   modalTitle: { color: colors.ink, fontSize: 23, lineHeight: 29, fontWeight: "800" },
@@ -606,6 +633,7 @@ const styles = StyleSheet.create({
   modalLabelSpaced: { marginTop: 14 },
   modalInput: { minHeight: 46, borderWidth: 1, borderColor: colors.line, borderRadius: 11, paddingHorizontal: 12, paddingVertical: 10, color: colors.ink, backgroundColor: "#fbfbfd", fontSize: 14 },
   translationInput: { minHeight: 82 },
+  contextInput: { minHeight: 90 },
   modalDetailRow: { paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.line },
   modalDetailValue: { color: colors.ink, fontSize: 13, lineHeight: 19 },
   modalLink: { color: colors.accent },

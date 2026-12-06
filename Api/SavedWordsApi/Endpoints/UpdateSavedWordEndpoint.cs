@@ -24,6 +24,11 @@ public static class UpdateSavedWordEndpoint
             entity.Word = word;
             entity.WordKey = word.ToLowerInvariant();
             entity.Translation = string.IsNullOrEmpty(translation) ? null : translation[..Math.Min(translation.Length, 500)];
+            if (req.Context is not null)
+            {
+                var context = req.Context.Trim();
+                entity.Context = string.IsNullOrEmpty(context) ? null : context[..Math.Min(context.Length, 1000)];
+            }
 
             try
             {
