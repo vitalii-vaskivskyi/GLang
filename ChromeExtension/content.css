@@ -1,0 +1,250 @@
+/* Hide the site's own subtitles while ours are shown (kept in the DOM, just invisible) */
+html.dualsubs-hide-native .ytp-caption-window-container,
+html.dualsubs-hide-native .jw-captions,
+html.dualsubs-hide-native .jw-text-track-display,
+html.dualsubs-hide-native .vjs-text-track-display,
+html.dualsubs-hide-native .plyr__captions,
+html.dualsubs-hide-native .art-subtitle,
+html.dualsubs-hide-native .dplayer-subtitle,
+html.dualsubs-hide-native .mejs__captions-layer,
+html.dualsubs-hide-native .shaka-text-container,
+html.dualsubs-hide-native .fp-subtitle {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+#dualsubs-overlay {
+  --ds-size: 26px;
+  position: fixed;
+  color: #fff;
+  transform: translateX(-50%);
+  z-index: 2147483647;
+  pointer-events: none;
+  text-align: center;
+  font-family: Inter, "Segoe UI", Arial, sans-serif;
+  line-height: 1.32;
+}
+#dualsubs-overlay .dualsubs-en,
+#dualsubs-overlay .dualsubs-tr {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 2px 4px;
+  background: none;
+  text-shadow:
+    -1px -1px 1px #000,
+    1px -1px 1px #000,
+    -1px 1px 1px #000,
+    1px 1px 1px #000,
+    0 2px 3px #000;
+  pointer-events: auto;
+  box-sizing: border-box;
+}
+#dualsubs-overlay .dualsubs-en {
+  color: inherit;
+  font-size: var(--ds-size);
+  user-select: text;
+  -webkit-user-select: text;
+}
+#dualsubs-overlay .dualsubs-tr {
+  color: inherit;
+  font-size: calc(var(--ds-size) * 0.85);
+}
+#dualsubs-overlay .dualsubs-en:empty,
+#dualsubs-overlay .dualsubs-tr:empty {
+  display: none;
+}
+
+.dualsubs-word {
+  cursor: pointer;
+  border-radius: 4px;
+  user-select: text;
+  -webkit-user-select: text;
+  transition: background 120ms ease, color 120ms ease;
+}
+.dualsubs-word:hover,
+.dualsubs-word-selected {
+  color: #ede9fe;
+  background: rgba(139, 92, 246, 0.5);
+}
+.dualsubs-word::selection {
+  color: #fff;
+  background: rgba(139, 92, 246, 0.72);
+}
+
+#dualsubs-tip {
+  display: none;
+  position: absolute;
+  transform: translateX(-50%);
+  padding-bottom: 8px; /* invisible bridge so the pointer can travel from the word to the tooltip */
+  pointer-events: auto;
+}
+#dualsubs-tip .dualsubs-tip-box {
+  display: flex;
+  gap: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(17, 24, 39, 0.96);
+  color: #f8fafc;
+  font-size: 16px;
+  padding: 5px 6px 5px 11px;
+  border-radius: 9px;
+  white-space: nowrap;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+#dualsubs-tip .dualsubs-dictionary {
+  width: 272px;
+  display: block;
+  padding: 8px 10px 10px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 12px;
+  color: #f8fafc;
+  background:
+    linear-gradient(145deg, rgba(25, 35, 57, 0.98), rgba(10, 15, 28, 0.98));
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5);
+  font-family: Inter, "Segoe UI", Arial, sans-serif;
+  white-space: normal;
+}
+.dualsubs-dict-header {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 5px;
+}
+.dualsubs-dict-title {
+  flex: 1;
+  min-width: 0;
+  color: #fff;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.dualsubs-dict-meta {
+  display: block;
+  margin-top: 3px;
+  color: #aab6c8;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+.dualsubs-sound {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  margin-left: 8px;
+  border: 0;
+  border-radius: 50%;
+  color: #b7c1d1;
+  background: rgba(148, 163, 184, 0.08);
+  font-size: 15px;
+  cursor: pointer;
+}
+.dualsubs-sound:hover { background: rgba(167, 139, 250, 0.16); }
+.dualsubs-expand {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  color: #b7c1d1;
+  background: rgba(148, 163, 184, 0.08);
+  font-size: 19px;
+  line-height: 1;
+  cursor: pointer;
+}
+.dualsubs-expand:hover { background: rgba(167, 139, 250, 0.16); }
+.dualsubs-dict-translation {
+  min-height: 24px;
+  margin-bottom: 4px;
+  color: #e4e8f0;
+  font-size: 16px;
+  font-weight: 750;
+  line-height: 1.35;
+}
+.dualsubs-dict-details { display: none; }
+#dualsubs-tip .dualsubs-expanded .dualsubs-dict-details { display: block; }
+.dualsubs-dict-tags,
+.dualsubs-dict-synonyms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 7px 0;
+}
+.dualsubs-dict-tags span,
+.dualsubs-synonym {
+  padding: 3px 8px;
+  border: 1px solid rgba(167, 139, 250, 0.12);
+  border-radius: 999px;
+  color: #ddd6fe;
+  background: rgba(139, 92, 246, 0.13);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.dualsubs-dict-synonyms {
+  align-items: center;
+  min-height: 28px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+}
+.dualsubs-dict-synonyms > span:first-child {
+  margin-right: 2px;
+  color: #8794a8;
+  font-size: 11px;
+  font-weight: 700;
+}
+.dualsubs-synonym-muted {
+  color: #8794a8;
+  font-size: 12px;
+}
+.dualsubs-dict-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 7px;
+  margin-top: 7px;
+}
+#dualsubs-tip .dualsubs-dict-actions button[hidden] { display: none; }
+#dualsubs-tip .dualsubs-dict-action {
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 7px;
+  color: #dbe5f3;
+  background: rgba(148, 163, 184, 0.08);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+#dualsubs-tip .dualsubs-dict-action:hover {
+  border-color: rgba(167, 139, 250, 0.45);
+  background: rgba(139, 92, 246, 0.16);
+}
+#dualsubs-tip .dualsubs-remove-saved {
+  width: 34px;
+  min-height: 34px;
+  padding: 0;
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.2);
+  font-size: 15px;
+}
+#dualsubs-tip .dualsubs-dict-action:disabled { opacity: 0.6; cursor: wait; }
+#dualsubs-tip .dualsubs-save {
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #8b5cf6, #6366f1);
+  color: #fff;
+  font-size: 18px;
+  cursor: pointer;
+}
+#dualsubs-tip .dualsubs-save:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

@@ -1,0 +1,100 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Saved words</title>
+<style>
+  :root {
+    --bg: #0b1020;
+    --surface: rgba(20, 28, 46, 0.92);
+    --surface-2: #111827;
+    --border: rgba(148, 163, 184, 0.14);
+    --text: #f8fafc;
+    --muted: #98a6ba;
+    --accent: #a78bfa;
+  }
+  * { box-sizing: border-box; }
+  body {
+    min-height: 100vh;
+    margin: 0;
+    padding: 38px 24px;
+    color: var(--text);
+    background:
+      radial-gradient(circle at 15% 0%, rgba(99, 102, 241, 0.16), transparent 32rem),
+      radial-gradient(circle at 90% 100%, rgba(139, 92, 246, 0.08), transparent 28rem),
+      var(--bg);
+    font: 15px/1.5 Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 1120px; margin: 0 auto; }
+  .header { display: flex; align-items: end; justify-content: space-between; margin-bottom: 18px; }
+  .eyebrow { margin: 0 0 4px; color: var(--accent); font-size: 11px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; }
+  h1 { margin: 0; font-size: 28px; letter-spacing: -0.7px; }
+  .bar { display: flex; gap: 12px; align-items: center; margin: 0 0 16px; }
+  input[type="search"] {
+    width: min(360px, 100%);
+    height: 42px;
+    padding: 0 42px 0 14px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    color: var(--text);
+    background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%2398a6ba' stroke-width='2'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-4-4'/%3E%3C/svg%3E") no-repeat right 12px center;
+    outline: none;
+  }
+  input[type="search"]:focus { border-color: rgba(167, 139, 250, 0.65); box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.1); }
+  #count { color: var(--muted); font-size: 13px; }
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.18); }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 13px 14px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  th { color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
+  tbody tr { transition: 120ms ease; }
+  tbody tr:hover { background: rgba(255, 255, 255, 0.025); }
+  tbody tr:last-child td { border-bottom: 0; }
+  td.word { color: #ede9fe; font-size: 15px; font-weight: 750; }
+  td.small { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  a { color: #c4b5fd; text-decoration: none; word-break: break-all; }
+  a:hover { color: #ddd6fe; text-decoration: underline; }
+  button {
+    height: 32px;
+    padding: 0 10px;
+    border: 1px solid rgba(248, 113, 113, 0.18);
+    border-radius: 8px;
+    color: #fca5a5;
+    background: rgba(127, 29, 29, 0.12);
+    font-size: 12px;
+    cursor: pointer;
+  }
+  button:hover { border-color: rgba(248, 113, 113, 0.38); background: rgba(127, 29, 29, 0.24); }
+  button:disabled { opacity: 0.5; cursor: wait; }
+  #msg { margin: 12px 0; padding: 12px 14px; border: 1px solid rgba(248, 113, 113, 0.22); border-radius: 10px; color: #fecaca; background: rgba(127, 29, 29, 0.12); }
+  #msg:empty { display: none; }
+  @media (max-width: 720px) {
+    body { padding: 24px 12px; }
+    .header { align-items: start; }
+    .bar { align-items: flex-start; flex-direction: column; }
+    input[type="search"] { width: 100%; }
+  }
+</style>
+</head>
+<body>
+  <main>
+    <div class="header">
+      <div>
+        <p class="eyebrow">Vocabulary library</p>
+        <h1>Saved words</h1>
+      </div>
+    </div>
+    <div class="bar">
+      <input id="search" type="search" placeholder="Search your vocabulary…">
+      <span id="count"></span>
+    </div>
+    <div id="msg"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Word</th><th>Translation</th><th>Page</th><th>Video time</th><th>Saved</th><th></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </main>
+  <script src="saved.js"></script>
+</body>
+</html>

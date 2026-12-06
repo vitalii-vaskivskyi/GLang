@@ -1,0 +1,211 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #111827;
+    --panel: #172033;
+    --panel-hover: #1d2942;
+    --border: rgba(148, 163, 184, 0.16);
+    --text: #f8fafc;
+    --muted: #9aa8bd;
+    --accent: #8b5cf6;
+    --accent-strong: #a78bfa;
+  }
+  * { box-sizing: border-box; }
+  body {
+    width: 300px;
+    margin: 0;
+    padding: 14px;
+    color: var(--text);
+    background:
+      radial-gradient(circle at top right, rgba(139, 92, 246, 0.16), transparent 42%),
+      var(--bg);
+    font: 13px/1.45 Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .logo {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border: 1px solid rgba(167, 139, 250, 0.28);
+    border-radius: 10px;
+    background: linear-gradient(135deg, #8b5cf6, #6366f1);
+    box-shadow: 0 8px 22px rgba(99, 102, 241, 0.24);
+    font-size: 16px;
+  }
+  h1 { margin: 0; font-size: 16px; letter-spacing: -0.2px; }
+  .subtitle { margin-top: 1px; color: var(--muted); font-size: 11px; }
+  .card {
+    margin-bottom: 10px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: rgba(23, 32, 51, 0.86);
+  }
+  label {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    min-height: 38px;
+    margin: 0;
+  }
+  label + label { border-top: 1px solid var(--border); }
+  .control-label { color: #dbe3ef; font-weight: 600; }
+  input[type="checkbox"] {
+    appearance: none;
+    width: 34px;
+    height: 20px;
+    margin: 0;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: #2a3548;
+    cursor: pointer;
+    transition: 160ms ease;
+  }
+  input[type="checkbox"]::after {
+    content: "";
+    display: block;
+    width: 14px;
+    height: 14px;
+    margin: 2px;
+    border-radius: 50%;
+    background: #cbd5e1;
+    transition: 160ms ease;
+  }
+  input[type="checkbox"]:checked {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+  input[type="checkbox"]:checked::after { transform: translateX(14px); background: white; }
+  select {
+    width: 128px;
+    height: 32px;
+    padding: 0 8px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    background: #111827;
+    outline: none;
+  }
+  input[type="range"] {
+    width: 112px;
+    accent-color: var(--accent);
+  }
+  .range-wrap { display: flex; align-items: center; gap: 8px; }
+  #fontValue { min-width: 34px; color: var(--muted); font-size: 11px; text-align: right; }
+  #serverUrl {
+    width: 145px;
+    height: 32px;
+    padding: 0 8px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    background: #111827;
+    outline: none;
+  }
+  #serverUrl:focus, select:focus { border-color: var(--accent-strong); }
+  .section-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0 0 7px;
+    color: #cbd5e1;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  #found { max-height: 155px; overflow-y: auto; }
+  .item {
+    display: block;
+    width: 100%;
+    margin: 5px 0 0;
+    padding: 8px 9px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: #dbe3ef;
+    background: #111827;
+    font-size: 11px;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .item:hover { border-color: rgba(167, 139, 250, 0.5); background: var(--panel-hover); }
+  .item.active {
+    border-color: var(--accent);
+    color: #ede9fe;
+    background: rgba(139, 92, 246, 0.14);
+  }
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  button.action {
+    height: 38px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    color: var(--text);
+    background: var(--panel);
+    font-weight: 700;
+    cursor: pointer;
+  }
+  button.action:hover { border-color: rgba(167, 139, 250, 0.48); background: var(--panel-hover); }
+  button.action.primary {
+    border: 0;
+    background: linear-gradient(135deg, #7c3aed, #6366f1);
+  }
+  button.action.primary:hover { filter: brightness(1.08); }
+  #status { min-height: 18px; margin: 7px 2px 0; color: #a7f3d0; font-size: 11px; }
+  .hint { color: var(--muted); font-size: 11px; }
+  #found .hint { margin: 8px 1px 2px; }
+</style>
+</head>
+<body>
+  <header class="header">
+    <div class="logo">CC</div>
+    <div>
+      <h1>Dual Subs</h1>
+      <div class="subtitle">Language learning overlay</div>
+    </div>
+  </header>
+  <div class="card">
+    <label><span class="control-label">Enabled</span><input type="checkbox" id="enabled"></label>
+    <label><span class="control-label">Show English</span><input type="checkbox" id="showEnglish"></label>
+    <label><span class="control-label">Show translation</span><input type="checkbox" id="showTranslation"></label>
+    <label>
+      <span class="control-label">Translate to</span>
+      <select id="target">
+        <option value="uk">Українська</option>
+      </select>
+    </label>
+    <label>
+      <span class="control-label">Font size</span>
+      <span class="range-wrap"><input type="range" id="fontSize" min="16" max="48" step="1"><span id="fontValue"></span></span>
+    </label>
+  </div>
+  <div class="card">
+    <div class="section-title"><span>Subtitle source</span></div>
+    <div id="found"></div>
+  </div>
+  <div class="card">
+    <label><span class="control-label">API server</span><input type="text" id="serverUrl"></label>
+    <div class="hint">Translation prototype: English to Ukrainian, running inside this API.</div>
+  </div>
+  <div class="actions">
+    <button class="action" id="saved">Saved words</button>
+    <button class="action primary" id="load">Load .srt / .vtt</button>
+  </div>
+  <input type="file" id="file" accept=".srt,.vtt,text/vtt" hidden>
+  <div id="status"></div>
+  <div class="hint">Tip: you can also drag a .srt/.vtt file onto the video.</div>
+  <script src="popup.js"></script>
+</body>
+</html>

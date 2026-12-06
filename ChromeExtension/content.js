@@ -1,0 +1,1136 @@
+(() => {
+  if (window.__dualSubsLoaded) return;
+  window.__dualSubsLoaded = true;
+
+  const IS_YT = /(^|\.)youtube\.com$/.test(location.hostname);
+  const DEFAULTS = {
+    enabled: true,
+    target: "uk",
+    fontSize: 26,
+    showEnglish: true,
+    showTranslation: true,
+  };
+  let settings = { ...DEFAULTS };
+  const log = (...a) => console.debug("[DualSubs]", ...a);
+
+  /* ---------------- state ---------------- */
+
+  let overlay, enEl, trEl, tip;
+  let primary = null; // the main <video> of this frame
+  let pausedByUs = false;
+  let shownKey = "";
+  let noticeUntil = 0;
+  let lastTranslationFailureAt = 0;
+
+  // Subtitle sources, in priority order: manual file > YouTube > <track>/TextTrack > intercepted file
+  const src = { manual: null, yt: null, track: null, url: null };
+  let activeCues = null;
+  let preloadGen = 0;
+
+  const seenUrls = new Set();
+  let ytLoadedKey = null;
+  let ytLoadingKey = null;
+  const ytFailed = new Set();
+  let ccTriedForVideo = null;
+  const trackSigs = new WeakMap();
+
+  const trByText = new Map();
+  const inflight = new Map();
+  const recentFail = new Map();
+
+  chrome.storage.sync.get(DEFAULTS, (s) => {
+    if (s.target !== "uk") {
+      s.target = "uk";
+      chrome.storage.sync.set({ target: "uk" });
+    }
+    settings = { ...DEFAULTS, ...s };
+    applySettings();
+  });
+  chrome.storage.onChanged.addListener((changes) => {
+    for (const k in changes) settings[k] = changes[k].newValue;
+    applySettings();
+    shownKey = "";
+    if ("target" in changes || "serverUrl" in changes) {
+      trByText.clear();
+      recentFail.clear();
+      startPreload();
+    }
+  });
+
+  /* ---------------- messaging / translation ---------------- */
+
+  function bg(msg) {
+    return new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage(msg, (resp) => {
+          void chrome.runtime.lastError;
+          resolve(resp || { ok: false });
+        });
+      } catch (e) {
+        resolve({ ok: false });
+      }
+    });
+  }
+
+  function translateText(text) {
+    if (trByText.has(text)) return Promise.resolve(trByText.get(text));
+    if (inflight.has(text)) return inflight.get(text);
+    if ((recentFail.get(text) || 0) > Date.now() - 5000) return Promise.resolve("");
+    const p = bg({ type: "translate", text, target: settings.target }).then((r) => {
+      inflight.delete(text);
+      if (r.ok && r.result) {
+        trByText.set(text, r.result);
+        return r.result;
+      }
+      reportTranslationFailure(r.error);
+      recentFail.set(text, Date.now());
+      return "";
+    });
+    inflight.set(text, p);
+    return p;
+  }
+
+  // Translate the whole track up front (current position first), several phrases per request.
+  function startPreload() {
+    const gen = ++preloadGen;
+    const cues = activeCues;
+    if (!cues || !cues.length) return;
+    const nowMs = primary ? primary.currentTime * 1000 : 0;
+    let from = cues.findIndex((c) => c.end > nowMs);
+    if (from < 0) from = 0;
+    const order = [];
+    for (let i = from; i < cues.length; i++) order.push(i);
+    for (let i = 0; i < from; i++) order.push(i);
+
+    const batches = [];
+    let cur = [],
+      len = 0;
+    for (const i of order) {
+      const t = cues[i].text;
+      if (trByText.has(t)) continue;
+      if (cur.length >= 8 || len + t.length > 900) {
+        batches.push(cur);
+        cur = [];
+        len = 0;
+      }
+      cur.push(t);
+      len += t.length;
+    }
+    if (cur.length) batches.push(cur);
+
+    let next = 0;
+    const worker = async () => {
+      while (gen === preloadGen && next < batches.length) {
+        const texts = batches[next++];
+        const r = await bg({ type: "translateBatch", texts, target: settings.target });
+        if (gen !== preloadGen) return;
+        if (!r.ok) {
+          reportTranslationFailure(r.error);
+          return;
+        }
+        texts.forEach((t, i) => r.results[i] && trByText.set(t, r.results[i]));
+        await new Promise((res) => setTimeout(res, 150));
+      }
+    };
+    for (let k = 0; k < 3; k++) worker();
+  }
+
+  /* ---------------- subtitle parsing ---------------- */
+
+  function cleanText(t) {
+    return t
+      .replace(/<[^>]+>/g, "")
+      .replace(/\{\\[^}]*\}/g, "")
+      .replace(/&nbsp;/g, " ")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&amp;/g, "&")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function finishCues(out) {
+    out.sort((a, b) => a.start - b.start);
+    for (let i = 0; i < out.length; i++) {
+      if (out[i].end <= out[i].start) out[i].end = out[i].start + 2000;
+      if (i < out.length - 1 && out[i].end > out[i + 1].start) out[i].end = out[i + 1].start;
+    }
+    return out;
+  }
+
+  // SRT and WebVTT
+  function parseTimed(text) {
+    text = text.replace(/^\uFEFF/, "").replace(/\r/g, "");
+    const timeRe =
+      /(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})\s*-->\s*(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})/;
+    const toMs = (h, m, s, f) => ((+h || 0) * 3600 + +m * 60 + +s) * 1000 + Number(f.padEnd(3, "0"));
+    const out = [];
+    for (const block of text.split(/\n{2,}/)) {
+      const lines = block.split("\n");
+      const i = lines.findIndex((l) => l.includes("-->"));
+      if (i < 0) continue;
+      const m = lines[i].match(timeRe);
+      if (!m) continue;
+      const t = cleanText(lines.slice(i + 1).join(" "));
+      if (!t) continue;
+      out.push({ start: toMs(m[1], m[2], m[3], m[4]), end: toMs(m[5], m[6], m[7], m[8]), text: t });
+    }
+    return finishCues(out);
+  }
+
+  // ASS / SSA
+  function parseAss(text) {
+    const toMs = (t) => {
+      const m = t.trim().match(/(\d+):(\d{2}):(\d{2})[.](\d{1,3})/);
+      return m ? ((+m[1]) * 3600 + +m[2] * 60 + +m[3]) * 1000 + Number(m[4].padEnd(3, "0")) : 0;
+    };
+    const out = [];
+    for (const line of text.replace(/\r/g, "").split("\n")) {
+      if (!line.startsWith("Dialogue:")) continue;
+      const parts = line.slice(9).split(",");
+      if (parts.length < 10) continue;
+      const t = cleanText(parts.slice(9).join(",").replace(/\\[Nn]/g, " "));
+      if (t) out.push({ start: toMs(parts[1]), end: toMs(parts[2]), text: t });
+    }
+    return finishCues(out);
+  }
+
+  // TTML / DFXP
+  function parseTtml(text) {
+    const toMs = (v) => {
+      if (!v) return NaN;
+      let m = v.match(/^(\d+):(\d{2}):(\d{2}(?:[.,]\d+)?)/);
+      if (m) return ((+m[1]) * 3600 + +m[2] * 60 + parseFloat(m[3].replace(",", "."))) * 1000;
+      m = v.match(/^([\d.]+)(ms|s|m|h)$/);
+      if (m) return parseFloat(m[1]) * { ms: 1, s: 1000, m: 60000, h: 3600000 }[m[2]];
+      return NaN;
+    };
+    const attr = (tag, name) => {
+      const m = tag.match(new RegExp("\\b" + name + '="([^"]*)"'));
+      return m ? m[1] : null;
+    };
+    const out = [];
+    const re = /<p\b([^>]*)>([\s\S]*?)<\/p>/g;
+    let m;
+    while ((m = re.exec(text))) {
+      const start = toMs(attr(m[1], "begin"));
+      let end = toMs(attr(m[1], "end"));
+      if (isNaN(end)) end = start + toMs(attr(m[1], "dur"));
+      const t = cleanText(m[2].replace(/<br\s*\/?>/gi, " "));
+      if (t && !isNaN(start)) out.push({ start, end, text: t });
+    }
+    return finishCues(out);
+  }
+
+  // Works out the format from the content itself, not from the file name
+  function parseSubs(text) {
+    if (!text) return [];
+    const head = text.slice(0, 4000);
+    if (/\[Script Info\]|^Dialogue:/m.test(head)) return parseAss(text);
+    if (/<tt[\s>]/.test(head) && /<p\b/.test(text)) return parseTtml(text);
+    if (text.includes("-->")) return parseTimed(text);
+    return [];
+  }
+
+  // YouTube json3 -> phrases. Auto-generated captions are a stream of words: group them.
+  function parseJson3(json, isAsr) {
+    const out = [];
+    const words = [];
+    for (const ev of json.events || []) {
+      if (!ev.segs) continue;
+      const start = ev.tStartMs || 0;
+      if (!isAsr) {
+        const text = ev.segs.map((s) => s.utf8 || "").join("").replace(/\s+/g, " ").trim();
+        if (text) out.push({ start, end: start + (ev.dDurationMs || 2500), text });
+        continue;
+      }
+      for (const s of ev.segs) {
+        const text = (s.utf8 || "").replace(/\s+/g, " ").trim();
+        if (!text) continue;
+        const t = start + (s.tOffsetMs || 0);
+        const prev = words[words.length - 1];
+        if (prev && prev.t === t && prev.text === text) continue;
+        words.push({ t, text });
+      }
+    }
+    if (isAsr) {
+      let cur = null;
+      const flush = () => {
+        if (cur) out.push({ start: cur.start, end: cur.last + 1800, text: cur.text });
+        cur = null;
+      };
+      for (const w of words) {
+        if (cur) {
+          const gap = w.t - cur.last;
+          if (gap > 900 || cur.text.length > 70 || /[.!?]$/.test(cur.text)) flush();
+        }
+        if (!cur) cur = { start: w.t, last: w.t, text: w.text };
+        else {
+          cur.text += " " + w.text;
+          cur.last = w.t;
+        }
+      }
+      flush();
+    }
+    return finishCues(out);
+  }
+
+  const EN_WORDS = new Set(
+    "the and you to is it of that in i a this for on with not are we have be was but they what he she my your so do can will just no yes there me know like".split(
+      " "
+    )
+  );
+  function isEnglish(cues) {
+    const step = Math.max(1, Math.floor(cues.length / 80));
+    let total = 0,
+      hits = 0;
+    for (let i = 0; i < cues.length; i += step) {
+      for (const w of cues[i].text.toLowerCase().match(/[a-z']+/g) || []) {
+        total++;
+        if (EN_WORDS.has(w)) hits++;
+      }
+    }
+    return total >= 30 && hits / total > 0.2;
+  }
+
+  /* ---------------- subtitle sources ---------------- */
+
+  const SUB_RE =
+    /\.(vtt|srt|ass|ssa|ttml|dfxp|webvtt)(\?|#|$)|[/_-](subtitles?|captions?|subs)[/_.?-]/i;
+  const NOT_SUB_RE = /\.(png|jpe?g|gif|svg|webp|ico|woff2?|ttf|css|js|mp4|ts|m4s|mp3|aac)(\?|#|$)/i;
+
+  // Every subtitle file found on this page. The newest English one is used automatically,
+  // or the one picked in the popup.
+  const candidates = new Map(); // id -> { id, url, label, cues, english }
+  let pickedId = null;
+  let manualIsPick = false;
+  let activeId = null;
+
+  function shortName(url) {
+    try {
+      const last = decodeURIComponent(new URL(url).pathname.split("/").filter(Boolean).pop() || "");
+      return (last || new URL(url).hostname).slice(0, 40);
+    } catch (e) {
+      return "subtitles";
+    }
+  }
+
+  function report() {
+    try {
+      chrome.runtime.sendMessage(
+        {
+          type: "subsReport",
+          list: [...candidates.values()].map((c) => ({
+            id: c.id,
+            label: c.label,
+            count: c.cues.length,
+            english: c.english,
+          })),
+          pickedId,
+          activeId,
+        },
+        () => void chrome.runtime.lastError
+      );
+    } catch (e) {}
+  }
+
+  function reselect() {
+    activeId = null;
+    src.url = null;
+    if (pickedId && candidates.has(pickedId)) {
+      activeId = pickedId;
+      return;
+    }
+    let best = null;
+    for (const c of candidates.values()) if (c.english) best = c; // newest English wins
+    if (best) {
+      src.url = best.cues;
+      activeId = best.id;
+    }
+  }
+
+  function addCandidate(url, cues, label) {
+    const id = url || "text-" + candidates.size;
+    if (candidates.has(id) || cues.length < 8) return;
+    candidates.set(id, { id, url, label: label || shortName(url), cues, english: isEnglish(cues) });
+    log("subtitle file found:", cues.length, "phrases,", candidates.get(id).english ? "English" : "other language", url);
+    reselect();
+    report();
+  }
+
+  function applyPick(id) {
+    pickedId = id;
+    const c = id && candidates.get(id);
+    if (c) {
+      src.manual = c.cues;
+      manualIsPick = true;
+      activeId = id;
+      notice("Using: " + c.label);
+    } else {
+      if (manualIsPick) src.manual = null;
+      manualIsPick = false;
+      pickedId = null;
+      reselect();
+    }
+    report();
+  }
+
+  const attrsOf = (line) => {
+    const out = {};
+    for (const m of line.matchAll(/([A-Z0-9-]+)=("[^"]*"|[^,]*)/g)) out[m[1]] = m[2].replace(/^"|"$/g, "");
+    return out;
+  };
+
+  // HLS: master playlist with subtitle renditions, or a subtitle media playlist of .vtt segments
+  async function handleHls(url, text, label) {
+    const lines = text.split(/\r?\n/);
+    const media = lines.filter((l) => l.startsWith("#EXT-X-MEDIA") && /TYPE=SUBTITLES/.test(l));
+    if (media.length) {
+      for (const line of media) {
+        const a = attrsOf(line);
+        const lang = (a.LANGUAGE || "").toLowerCase();
+        if (lang && !lang.startsWith("en") && !/engl/i.test(a.NAME || "")) continue;
+        if (!a.URI) continue;
+        const u = new URL(a.URI, url).href;
+        if (seenUrls.has(u)) continue;
+        seenUrls.add(u);
+        const r = await bg({ type: "fetchText", url: u });
+        if (r.ok) await handleHls(u, r.text, a.NAME);
+      }
+      return;
+    }
+    if (!lines.some((l) => l.startsWith("#EXTINF"))) return;
+    const segs = lines.filter((l) => l && !l.startsWith("#")).map((l) => new URL(l, url).href);
+    if (!segs.length || !segs.some((s) => /\.(vtt|webvtt|srt)(\?|#|$)/i.test(s))) return; // not subtitles
+    const all = [];
+    let next = 0;
+    const work = async () => {
+      while (next < Math.min(segs.length, 600)) {
+        const i = next++;
+        const r = await bg({ type: "fetchText", url: segs[i] });
+        if (r.ok) all.push(...parseTimed(r.text));
+      }
+    };
+    await Promise.all([work(), work(), work(), work()]);
+    addCandidate(url, finishCues(all), label);
+  }
+
+  // Content of a subtitle-like response (from the page itself or fetched by us)
+  async function handleText(url, text, label) {
+    if (!text) return;
+    if (/^\uFEFF?#EXTM3U/.test(text.slice(0, 20))) return handleHls(url, text, label);
+    addCandidate(url, parseSubs(text), label);
+  }
+
+  async function handleSubUrl(url) {
+    if (!url || seenUrls.has(url) || seenUrls.size > 80 || NOT_SUB_RE.test(url)) return;
+    seenUrls.add(url);
+    const r = await bg({ type: "fetchText", url });
+    if (!r.ok) return log("could not fetch", url, r.error);
+    await handleText(url, r.text);
+  }
+
+  function looksEnglishTrack(t) {
+    const lang = (t.language || "").toLowerCase();
+    const label = (t.label || "").toLowerCase();
+    if (lang.startsWith("en") || /engl/.test(label)) return true;
+    return !lang && !label; // unknown: decide by content
+  }
+
+  function cuesFromTextTrack(t) {
+    const out = [];
+    for (const c of Array.from(t.cues || [])) {
+      if (typeof c.text !== "string") continue;
+      const text = cleanText(c.text);
+      if (text) out.push({ start: c.startTime * 1000, end: c.endTime * 1000, text });
+    }
+    return out;
+  }
+
+  // <track> elements / TextTrack API (video.js, hls.js, plain HTML5, ...)
+  function scanTextTracks(v) {
+    // Tracks whose cues the page doesn't expose (cross-origin): fetch the file ourselves.
+    for (const el of v.querySelectorAll("track[src]")) {
+      if ((el.kind === "subtitles" || el.kind === "captions") && looksEnglishTrack(el)) handleSubUrl(el.src);
+    }
+
+    let chosen = null;
+    for (const t of Array.from(v.textTracks || [])) {
+      if (t.kind !== "subtitles" && t.kind !== "captions") continue;
+      if (!looksEnglishTrack(t)) continue;
+      if (t.mode === "disabled" && settings.enabled) t.mode = "hidden"; // load cues without displaying them
+      if (!t.cues || !t.cues.length) continue;
+      const sig = trackSigs.get(t);
+      let cues;
+      if (sig && sig.len === t.cues.length) cues = sig.cues;
+      else {
+        cues = cuesFromTextTrack(t);
+        trackSigs.set(t, { len: t.cues.length, cues });
+      }
+      if (!cues.length) continue;
+      const trusted = (t.language || "").toLowerCase().startsWith("en") || /engl/i.test(t.label || "");
+      if (trusted || isEnglish(cues)) {
+        chosen = { t, cues };
+        break;
+      }
+    }
+    if (chosen) {
+      if (chosen.t.mode === "showing" && settings.enabled) chosen.t.mode = "hidden"; // avoid double subtitles
+      if (src.track !== chosen.cues) src.track = chosen.cues;
+    } else {
+      src.track = null;
+    }
+  }
+
+  function loadManual(text, name) {
+    const parsed = parseSubs(text);
+    if (!parsed.length) return notice("Could not read subtitles from " + name);
+    src.manual = parsed;
+    manualIsPick = false;
+    pickedId = null;
+    notice("Loaded " + name + " (" + parsed.length + " phrases)");
+  }
+
+  // YouTube: fetch the player's own caption track (full phrases)
+  function currentVideoId() {
+    return new URLSearchParams(location.search).get("v");
+  }
+
+  function handleTimedtextUrl(url) {
+    let u;
+    try {
+      u = new URL(url, location.href);
+    } catch (e) {
+      return;
+    }
+    const lang = u.searchParams.get("lang") || "";
+    if (!lang.startsWith("en") || u.searchParams.get("tlang")) return;
+    const vid = u.searchParams.get("v");
+    if (!vid || vid !== currentVideoId()) return;
+
+    const kind = u.searchParams.get("kind") || "";
+    const key = vid + "|" + lang + "|" + kind;
+    if (key === ytLoadedKey || key === ytLoadingKey || ytFailed.has(key)) return;
+    ytLoadingKey = key;
+
+    const asJson3 = new URL(u.href);
+    asJson3.searchParams.set("fmt", "json3");
+    const attempt = (href) =>
+      fetch(href, { credentials: "same-origin" })
+        .then((r) => r.text())
+        .then((t) => {
+          const parsed = parseJson3(JSON.parse(t), kind === "asr");
+          if (!parsed.length) throw new Error("no cues");
+          return parsed;
+        });
+
+    attempt(asJson3.href)
+      .catch(() => attempt(u.href))
+      .then((parsed) => {
+        src.yt = parsed;
+        ytLoadedKey = key;
+        log("YouTube captions loaded:", parsed.length, "phrases");
+      })
+      .catch((err) => {
+        ytFailed.add(key);
+        log("could not load YouTube caption track, using live captions:", String(err));
+      })
+      .finally(() => {
+        if (ytLoadingKey === key) ytLoadingKey = null;
+      });
+  }
+
+  function scanPerformanceEntries() {
+    let entries;
+    try {
+      entries = performance.getEntriesByType("resource");
+    } catch (e) {
+      return;
+    }
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const name = entries[i].name;
+      if (IS_YT && name.includes("/api/timedtext")) {
+        if (!src.yt && !ytLoadingKey) handleTimedtextUrl(name);
+      } else if (SUB_RE.test(name)) handleSubUrl(name);
+    }
+  }
+
+  window.addEventListener("message", (e) => {
+    if (e.source !== window || !e.data || e.data.source !== "dualsubs") return;
+    const d = e.data;
+    if (d.kind === "yt") {
+      if (IS_YT) handleTimedtextUrl(d.url);
+    } else if (d.kind === "subtext") {
+      if (d.url) seenUrls.add(d.url);
+      handleText(d.url, d.text);
+    } else if (d.kind === "sub") handleSubUrl(d.url);
+  });
+
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (!msg) return;
+    if (msg.type === "loadSubs" && primary) loadManual(msg.text, msg.name || "subtitles");
+    else if (msg.type === "pickSub") applyPick(msg.id || null);
+  });
+
+  // Drag & drop a .srt/.vtt file onto the video
+  window.addEventListener(
+    "dragover",
+    (e) => {
+      if (primary && e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files")) e.preventDefault();
+    },
+    true
+  );
+  window.addEventListener(
+    "drop",
+    async (e) => {
+      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (!primary || !f || !/\.(srt|vtt)$/i.test(f.name)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      loadManual(await f.text(), f.name);
+    },
+    true
+  );
+
+  /* ---------------- overlay ---------------- */
+
+  let tipBox, leaveTimer = null, suppressWordHover = false;
+
+  function buildOverlay() {
+    overlay = document.createElement("div");
+    overlay.id = "dualsubs-overlay";
+    enEl = document.createElement("div");
+    enEl.className = "dualsubs-en";
+    trEl = document.createElement("div");
+    trEl.className = "dualsubs-tr";
+    tip = document.createElement("div");
+    tip.id = "dualsubs-tip";
+    tipBox = document.createElement("div");
+    tipBox.className = "dualsubs-tip-box";
+    tip.append(tipBox);
+    overlay.append(enEl, trEl, tip);
+
+    // Clicks on our UI must not reach the player (pause / fullscreen toggles).
+    ["click", "dblclick", "mousedown", "mouseup", "pointerdown", "pointerup"].forEach((ev) =>
+      overlay.addEventListener(ev, (e) => e.stopPropagation())
+    );
+
+    // Pause while the pointer is over the subtitles so words can be read.
+    overlay.addEventListener("mouseenter", () => {
+      clearTimeout(leaveTimer);
+      if (primary && !primary.paused) {
+        primary.pause();
+        pausedByUs = true;
+      }
+    });
+    overlay.addEventListener("mouseleave", () => {
+      if (suppressWordHover) return;
+      scheduleOverlayLeave();
+    });
+    enEl.addEventListener("pointerdown", () => {
+      suppressWordHover = true;
+    });
+    window.addEventListener("pointerup", onSubtitlePointerUp, true);
+    document.addEventListener("selectionchange", highlightSelectedWords);
+    applySettings();
+  }
+
+  function scheduleOverlayLeave() {
+    clearTimeout(leaveTimer);
+    leaveTimer = setTimeout(() => {
+      if (suppressWordHover || (overlay && overlay.matches(":hover"))) return;
+      if (primary && pausedByUs) primary.play();
+      pausedByUs = false;
+      tip.style.display = "none";
+    }, 250);
+  }
+
+  function selectedSubtitlePhrase() {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount || !enEl) return null;
+    const range = sel.getRangeAt(0);
+    if (!enEl.contains(range.startContainer) || !enEl.contains(range.endContainer)) return null;
+    const text = sel.toString().replace(/\s+/g, " ").trim();
+    if (text.split(/\s+/).length < 2) return null;
+    let rect = range.getBoundingClientRect();
+    return {
+      text,
+      anchor: {
+        getBoundingClientRect() {
+          const live = window.getSelection();
+          if (live && !live.isCollapsed && live.rangeCount) {
+            const liveRange = live.getRangeAt(0);
+            if (enEl.contains(liveRange.startContainer) && enEl.contains(liveRange.endContainer))
+              rect = liveRange.getBoundingClientRect();
+          }
+          return rect;
+        },
+      },
+    };
+  }
+
+  function highlightSelectedWords() {
+    if (!enEl) return;
+    const phrase = selectedSubtitlePhrase();
+    const range = phrase && window.getSelection().getRangeAt(0);
+    enEl.querySelectorAll(".dualsubs-word").forEach((span) => {
+      span.classList.toggle("dualsubs-word-selected", !!(range && range.intersectsNode(span)));
+    });
+  }
+
+  function onSubtitlePointerUp() {
+    if (!suppressWordHover) return;
+    suppressWordHover = false;
+    const phrase = selectedSubtitlePhrase();
+    if (phrase) showWordTip(phrase.anchor, phrase.text, true);
+    if (overlay && !overlay.matches(":hover")) scheduleOverlayLeave();
+  }
+
+  function applySettings() {
+    if (!overlay) return;
+    overlay.style.setProperty("--ds-size", settings.fontSize + "px");
+    enEl.style.display = settings.showEnglish ? "" : "none";
+    trEl.style.display = settings.showTranslation ? "" : "none";
+  }
+
+  function placeOverlay(v) {
+    const fs = document.fullscreenElement;
+    const host = fs && fs !== v && fs.tagName !== "VIDEO" ? fs : document.documentElement;
+    if (overlay.parentNode !== host) host.appendChild(overlay);
+    const r = v.getBoundingClientRect();
+    overlay.style.left = r.left + r.width / 2 + "px";
+    overlay.style.width = Math.max(200, r.width * 0.8) + "px";
+    overlay.style.bottom = window.innerHeight - r.bottom + r.height * 0.1 + "px";
+  }
+
+  function renderEnglish(text) {
+    if (tip) tip.style.display = "none";
+    enEl.textContent = "";
+    text.split(/(\s+)/).forEach((part) => {
+      if (!part.trim()) {
+        enEl.append(part);
+        return;
+      }
+      const span = document.createElement("span");
+      span.className = "dualsubs-word";
+      span.textContent = part;
+      span.addEventListener("mouseenter", () => {
+        if (suppressWordHover || selectedSubtitlePhrase()) return;
+        showWordTip(span, part);
+      });
+      enEl.append(span);
+    });
+  }
+
+  async function showWordTip(span, raw, phrase = false) {
+    const word = raw.replace(/^[^\p{L}\p{N}']+|[^\p{L}\p{N}']+$/gu, "");
+    if (!word) return;
+
+    tipBox.textContent = "";
+    tipBox.className = "dualsubs-tip-box dualsubs-dictionary";
+    tipBox.dataset.word = word;
+    tipBox.dataset.kind = phrase ? "phrase" : "word";
+
+    const header = document.createElement("div");
+    header.className = "dualsubs-dict-header";
+    const title = document.createElement("div");
+    title.className = "dualsubs-dict-title";
+    title.textContent = word;
+    const meta = document.createElement("span");
+    meta.className = "dualsubs-dict-meta";
+    meta.textContent = "Expand for details";
+    if (phrase) meta.textContent = "Selected phrase";
+    title.append(meta);
+    const speaker = document.createElement("button");
+    speaker.type = "button";
+    speaker.className = "dualsubs-sound";
+    speaker.title = "Listen";
+    speaker.textContent = "🔊";
+    const expand = document.createElement("button");
+    expand.type = "button";
+    expand.className = "dualsubs-expand";
+    expand.title = "Show dictionary details";
+    expand.setAttribute("aria-expanded", "false");
+    expand.textContent = "⌄";
+    if (phrase) expand.remove();
+    else header.append(expand);
+    header.append(title, speaker);
+
+    const translation = document.createElement("div");
+    translation.className = "dualsubs-dict-translation";
+    translation.textContent = "…";
+
+    const tags = document.createElement("div");
+    tags.className = "dualsubs-dict-tags";
+
+    const synonyms = document.createElement("div");
+    synonyms.className = "dualsubs-dict-synonyms";
+    const synonymTitle = document.createElement("span");
+    synonymTitle.textContent = "Similar";
+    synonyms.append(synonymTitle);
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "dualsubs-save";
+    btn.textContent = "♡";
+    btn.title = "Add to saved words";
+    btn.setAttribute("aria-label", "Add to saved words");
+    btn.disabled = true;
+    const details = document.createElement("div");
+    details.className = "dualsubs-dict-details";
+    details.append(tags, synonyms);
+
+    const actions = document.createElement("div");
+    actions.className = "dualsubs-dict-actions";
+    const viewBtn = document.createElement("button");
+    viewBtn.type = "button";
+    viewBtn.className = "dualsubs-dict-action dualsubs-view-saved";
+    viewBtn.textContent = "↗";
+    viewBtn.title = "View saved word";
+    viewBtn.setAttribute("aria-label", "View saved word");
+    viewBtn.hidden = true;
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "dualsubs-dict-action dualsubs-remove-saved";
+    removeBtn.textContent = "🗑";
+    removeBtn.title = "Remove saved word";
+    removeBtn.setAttribute("aria-label", "Remove saved word");
+    removeBtn.hidden = true;
+    actions.append(btn, viewBtn, removeBtn);
+    tipBox.append(header, translation, details, actions);
+    tip.style.display = "block";
+    positionTip(span);
+
+    let info = null;
+    let infoLoaded = false;
+    let infoPromise = null;
+
+    const renderInfo = () => {
+      tags.textContent = "";
+      const parts = [...new Set((info?.meanings || []).map((m) => m.partOfSpeech).filter(Boolean))].slice(0, 4);
+      if (!parts.length) {
+        const languageTag = document.createElement("span");
+        languageTag.textContent = "English";
+        tags.append(languageTag);
+      } else {
+        parts.forEach((part) => {
+          const tag = document.createElement("span");
+          tag.textContent = part;
+          tags.append(tag);
+        });
+      }
+
+      synonyms.querySelectorAll("[data-synonym]").forEach((el) => el.remove());
+      const words = [...new Set((info?.meanings || []).flatMap((m) => m.synonyms || []))].slice(0, 5);
+      if (!words.length) {
+        const blank = document.createElement("span");
+        blank.dataset.synonym = "true";
+        blank.textContent = "—";
+        blank.className = "dualsubs-synonym-muted";
+        synonyms.append(blank);
+      } else {
+        words.forEach((value) => {
+          const chip = document.createElement("span");
+          chip.dataset.synonym = "true";
+          chip.className = "dualsubs-synonym";
+          chip.textContent = value;
+          synonyms.append(chip);
+        });
+      }
+    };
+
+    const loadWordInfo = () => {
+      if (infoLoaded) return Promise.resolve();
+      if (infoPromise) return infoPromise;
+      meta.textContent = "Loading…";
+      infoPromise = bg({ type: "wordInfo", word }).then((response) => {
+        if (tipBox.dataset.word !== word) return;
+        info = response.ok ? response.info : null;
+        meta.textContent = info?.pronunciation || "English";
+        renderInfo();
+        infoLoaded = true;
+      }).finally(() => {
+        infoPromise = null;
+      });
+      return infoPromise;
+    };
+
+    const speak = () => {
+      if (info?.audio) {
+        const audio = new Audio(info.audio);
+        audio.play().catch(() => {});
+        return;
+      }
+      if ("speechSynthesis" in window) {
+        speechSynthesis.cancel();
+        speechSynthesis.speak(new SpeechSynthesisUtterance(word));
+      }
+    };
+    speaker.onclick = speak;
+    expand.onclick = () => {
+      const expanded = tipBox.classList.toggle("dualsubs-expanded");
+      expand.setAttribute("aria-expanded", String(expanded));
+      expand.title = expanded ? "Hide dictionary details" : "Show dictionary details";
+      expand.textContent = expanded ? "⌃" : "⌄";
+      if (expanded) loadWordInfo();
+      positionTip(span);
+    };
+
+    const [tr, savedResponse] = await Promise.all([
+      translateText(word),
+      bg({ type: "checkSavedWord", word, pageUrl: location.href }),
+    ]);
+    if (tipBox.dataset.word !== word) return;
+    translation.textContent = tr || "?";
+
+    let savedId = savedResponse.ok ? savedResponse.id : null;
+    const renderSavedState = () => {
+      const isSaved = !!savedId;
+      btn.textContent = isSaved ? "✓" : "♡";
+      btn.title = isSaved ? "Already saved" : "Add to saved words";
+      btn.setAttribute("aria-label", btn.title);
+      btn.disabled = false;
+      btn.hidden = isSaved;
+      viewBtn.hidden = !isSaved;
+      removeBtn.hidden = !isSaved;
+    };
+    renderSavedState();
+    positionTip(span);
+
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      btn.textContent = "…";
+      btn.title = "Saving word";
+      const r = await bg({
+        type: "saveWord",
+        word,
+        translation: tr || "",
+        pageTitle: document.title,
+        pageUrl: location.href, // the background replaces this with the address of the whole tab
+        videoTimeSeconds: primary ? primary.currentTime : 0,
+      });
+      if (r.ok) {
+        savedId = r.id;
+        if (!savedId) {
+          const current = await bg({ type: "checkSavedWord", word, pageUrl: location.href });
+          savedId = current.ok ? current.id : null;
+        }
+        renderSavedState();
+      }
+      else {
+        btn.textContent = "♡";
+        btn.title = r.error || "Could not save word";
+        btn.disabled = false;
+      }
+      positionTip(span);
+    });
+    viewBtn.addEventListener("click", () => bg({ type: "openSavedWords", word }));
+    removeBtn.addEventListener("click", async () => {
+      if (!savedId) return;
+      removeBtn.disabled = true;
+      removeBtn.textContent = "…";
+      const result = await bg({ type: "removeSavedWord", id: savedId });
+      if (result.ok) {
+        savedId = null;
+        renderSavedState();
+      } else {
+        removeBtn.disabled = false;
+        removeBtn.textContent = "🗑";
+        removeBtn.title = result.error || "Could not remove saved word";
+      }
+      positionTip(span);
+    });
+  }
+
+  function positionTip(span) {
+    const o = overlay.getBoundingClientRect();
+    const r = span.getBoundingClientRect();
+    tip.style.left = r.left - o.left + r.width / 2 + "px";
+    tip.style.top = r.top - o.top - tip.offsetHeight + "px";
+  }
+
+  function clearOverlay() {
+    if (enEl) enEl.textContent = "";
+    if (trEl) trEl.textContent = "";
+  }
+
+  function notice(text) {
+    if (!overlay) return;
+    noticeUntil = Date.now() + 3000;
+    shownKey = "";
+    enEl.textContent = text;
+    trEl.textContent = "";
+  }
+
+  function reportTranslationFailure(error) {
+    const now = Date.now();
+    if (now - lastTranslationFailureAt < 5000) return;
+    lastTranslationFailureAt = now;
+    const detail = String(error || "API request failed").replace(/\s+/g, " ").slice(0, 120);
+    log("translation failed", detail);
+    notice("Translation unavailable: " + detail);
+  }
+
+  /* ---------------- display loop ---------------- */
+
+  const LIVE_SELECTORS = [
+    ".ytp-caption-segment",
+    ".jw-text-track-cue",
+    ".vjs-text-track-cue",
+    ".plyr__caption",
+    ".art-subtitle",
+    ".dplayer-subtitle",
+    ".mejs__captions-text",
+  ].join(",");
+
+  function liveCaptionText() {
+    return Array.from(document.querySelectorAll(LIVE_SELECTORS))
+      .map((s) => s.textContent.trim())
+      .filter(Boolean)
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function findCue(cues, ms) {
+    let lo = 0,
+      hi = cues.length - 1,
+      ans = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (cues[mid].start <= ms) {
+        ans = mid;
+        lo = mid + 1;
+      } else hi = mid - 1;
+    }
+    return ans >= 0 && ms < cues[ans].end ? ans : -1;
+  }
+
+  function update() {
+    if (!overlay) return;
+    const root = document.documentElement;
+    if (!primary || !settings.enabled || !primary.isConnected) {
+      overlay.style.display = "none";
+      root.classList.remove("dualsubs-hide-native");
+      return;
+    }
+    overlay.style.display = "";
+    placeOverlay(primary);
+    if (pausedByUs || Date.now() < noticeUntil) return;
+
+    let idx = -1;
+    if (activeCues) idx = findCue(activeCues, primary.currentTime * 1000);
+    const live = idx < 0 ? liveCaptionText() : "";
+    root.classList.toggle("dualsubs-hide-native", !!activeCues || IS_YT || !!live);
+
+    if (idx >= 0) {
+      const text = activeCues[idx].text;
+      const key = "c:" + idx + ":" + text;
+      if (key !== shownKey) {
+        shownKey = key;
+        renderEnglish(text);
+        trEl.textContent = trByText.get(text) || "";
+      }
+      if (!trEl.textContent && settings.showTranslation) {
+        translateText(text).then((tr) => {
+          if (shownKey === key && tr) trEl.textContent = tr;
+        });
+      }
+      return;
+    }
+
+    // No preloaded phrase for this moment: fall back to the site's live captions
+    const key = "l:" + live;
+    if (key === shownKey) return;
+    shownKey = key;
+    if (!live) {
+      clearOverlay();
+      return;
+    }
+    renderEnglish(live);
+    trEl.textContent = "";
+    if (settings.showTranslation) {
+      translateText(live).then((tr) => {
+        if (shownKey === key) trEl.textContent = tr;
+      });
+    }
+  }
+
+  /* ---------------- housekeeping ---------------- */
+
+  function findPrimaryVideo() {
+    let best = null,
+      area = 0;
+    for (const v of document.querySelectorAll("video")) {
+      const r = v.getBoundingClientRect();
+      if (r.width < 200 || r.height < 110) continue;
+      if (r.width * r.height > area) {
+        best = v;
+        area = r.width * r.height;
+      }
+    }
+    return best;
+  }
+
+  function ensureYouTubeCaptionsOn() {
+    const id = currentVideoId();
+    if (!id || ccTriedForVideo === id) return;
+    const btn = document.querySelector(".ytp-subtitles-button");
+    if (!btn || btn.style.display === "none") return;
+    ccTriedForVideo = id;
+    if (btn.getAttribute("aria-pressed") === "false") btn.click();
+  }
+
+  function resetSources() {
+    src.yt = src.track = src.url = src.manual = null;
+    ytLoadedKey = ytLoadingKey = null;
+    shownKey = "";
+    clearOverlay();
+  }
+
+  function tick() {
+    if (!document.documentElement) return;
+    const v = findPrimaryVideo();
+    if (v !== primary) {
+      const hadVideo = !!primary;
+      primary = v;
+      if (v) {
+        log("video found", location.hostname);
+        src.track = null;
+        if (hadVideo) {
+          // a different video replaced the old one: forget the old movie's subtitles
+          candidates.clear();
+          seenUrls.clear();
+          pickedId = null;
+          src.manual = null;
+          manualIsPick = false;
+        }
+        reselect();
+        shownKey = "";
+        report();
+      }
+    }
+    if (!primary) return;
+    if (!overlay) buildOverlay();
+
+    if (settings.enabled) {
+      if (IS_YT) ensureYouTubeCaptionsOn();
+      scanPerformanceEntries();
+      scanTextTracks(primary);
+    }
+
+    const next = src.manual || src.yt || src.track || src.url || null;
+    if (next !== activeCues) {
+      activeCues = next;
+      shownKey = "";
+      if (next) startPreload();
+    }
+  }
+
+  setInterval(tick, 1000);
+  setInterval(update, 100);
+  document.addEventListener("yt-navigate-start", () => {
+    resetSources();
+    preloadGen++;
+  });
+})();
