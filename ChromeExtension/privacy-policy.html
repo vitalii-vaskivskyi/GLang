@@ -9,58 +9,85 @@
     :root {
       color-scheme: dark;
       --bg: #0b1020;
-      --surface: #111827;
-      --border: rgba(148, 163, 184, .18);
+      --line: rgba(148, 163, 184, .17);
       --text: #f8fafc;
-      --muted: #cbd5e1;
-      --accent: #c4b5fd;
+      --muted: #aab6c9;
+      --purple: #a78bfa;
     }
     * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
     body {
       margin: 0;
-      padding: 48px 20px;
       color: var(--text);
-      background: radial-gradient(circle at 20% 0, rgba(109, 76, 190, .18), transparent 34rem), var(--bg);
-      font: 16px/1.7 system-ui, -apple-system, "Segoe UI", sans-serif;
+      background:
+        radial-gradient(ellipse at 75% 4%, rgba(99, 102, 241, .16), transparent 34rem),
+        radial-gradient(ellipse at 0% 50%, rgba(34, 211, 238, .06), transparent 34rem),
+        var(--bg);
+      font: 16px/1.6 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
     }
-    main {
-      max-width: 800px;
-      margin: 0 auto;
-      padding: clamp(24px, 5vw, 48px);
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      background: rgba(17, 24, 39, .92);
-      box-shadow: 0 24px 80px rgba(0, 0, 0, .24);
-    }
-    h1 { margin: 0; font-size: clamp(30px, 6vw, 42px); line-height: 1.15; letter-spacing: -.04em; }
-    h2 { margin: 34px 0 10px; font-size: 21px; line-height: 1.3; }
+    a { color: inherit; }
+    .wrap { width: min(1120px, calc(100% - 40px)); margin: 0 auto; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; min-height: 82px; border-bottom: 1px solid var(--line); }
+    .brand { display: inline-flex; align-items: center; gap: 11px; font-size: 19px; font-weight: 750; letter-spacing: -.03em; text-decoration: none; }
+    .brand img { width: 38px; height: 38px; border-radius: 11px; }
+    .nav { display: flex; align-items: center; gap: 24px; color: var(--muted); font-size: 14px; }
+    .nav a, .footer a { text-decoration: none; }
+    .nav a:hover, .footer a:hover { color: var(--text); }
+    main { max-width: 800px; margin: 0 auto; padding: 72px 0 76px; }
+    .eyebrow { margin: 0 0 15px; color: #ddd6fe; font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+    h1 { margin: 0; font-size: clamp(42px, 6vw, 60px); font-weight: 760; line-height: 1.04; letter-spacing: -.065em; }
+    h1 span { color: var(--purple); }
+    h2 { margin: 38px 0 10px; font-size: 21px; line-height: 1.3; letter-spacing: -.025em; }
     p, ul { margin: 12px 0; }
     li + li { margin-top: 9px; }
-    .updated { margin: 10px 0 28px; color: var(--muted); font-size: 14px; }
-    a { color: var(--accent); text-underline-offset: 3px; }
+    .updated { margin: 13px 0 28px; color: #8491a6; font-size: 13px; }
+    main a { color: #c4b5fd; text-underline-offset: 3px; }
     strong { color: #fff; }
-    footer { margin-top: 36px; padding-top: 18px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; }
-    @media (max-width: 520px) { body { padding: 16px 10px; } main { border-radius: 12px; } }
+    .footer { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 22px 0 30px; border-top: 1px solid var(--line); color: #8491a6; font-size: 13px; }
+    .footer-links { display: flex; gap: 18px; }
+    .footer a { color: var(--muted); }
+    @media (max-width: 520px) {
+      .wrap { width: min(100% - 28px, 1120px); }
+      .topbar { min-height: 68px; }
+      .nav { gap: 13px; font-size: 12px; }
+      .brand { gap: 8px; font-size: 17px; }
+      .brand img { width: 32px; height: 32px; }
+      main { padding: 52px 0 62px; }
+      .footer { align-items: flex-start; flex-direction: column; }
+    }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
   </style>
 </head>
 <body>
-  <main>
-    <header>
-      <h1>GLang Privacy Policy</h1>
-      <p class="updated">Last updated: December 7, 2026</p>
+  <div class="wrap">
+    <header class="topbar">
+      <a class="brand" href="../" aria-label="GLang home">
+        <img src="./icons/icon128.png" alt="">
+        <span>GLang</span>
+      </a>
+      <nav class="nav" aria-label="Main navigation">
+        <a href="../#features">Features</a>
+        <a href="./privacy-policy.html" aria-current="page">Privacy</a>
+        <a href="mailto:smjthebest@gmail.com">Contact</a>
+      </nav>
     </header>
+
+    <main>
+      <p class="eyebrow">GLang · Transparency</p>
+      <h1>Privacy <span>policy.</span></h1>
+      <p class="updated">Last updated: December 7, 2026</p>
 
     <p>GLang is a Chrome extension for learning languages from video subtitles. This policy explains what information GLang processes, how it is used, and which service providers receive it.</p>
 
     <h2>Information GLang processes</h2>
     <ul>
-      <li><strong>Subtitle content:</strong> When GLang is enabled, it looks for subtitle tracks and subtitle files on the page so it can display them. When you request a translation, the subtitle text and selected source and target languages are sent to the MyMemory Translation API. If you load a subtitle file, its contents are processed for the same feature.</li>
-      <li><strong>Dictionary lookups:</strong> When you request information for an English word, that word is sent to DictionaryAPI.dev to retrieve available definitions and pronunciation data.</li>
-      <li><strong>Saved vocabulary:</strong> If you sign in and choose to save a word, GLang sends the word, language, translation, subtitle context, source page URL and title, video position, and save time to the GLang Firebase / Cloud Firestore project. The signed-in Firebase account identifier associates the record with your vocabulary.</li>
+      <li><strong>Subtitle translations:</strong> GLang detects subtitle tracks and files on the page to display them. When you request a translation, subtitle text and the selected languages are sent to MyMemory. If you load a subtitle file, its contents are processed for this feature too.</li>
+      <li><strong>Word lookups:</strong> When you request a lookup, the selected English word is sent to DictionaryAPI.dev for available definitions and pronunciation.</li>
+      <li><strong>Personal vocabulary:</strong> When you choose to save a word while signed in, GLang saves the word, language, translation, subtitle example, source page title and URL, video position, and save time to Firebase Cloud Firestore. The signed-in Firebase account identifier associates the entry with your vocabulary.</li>
       <li><strong>Sign-in information:</strong> When you choose Google sign-in, Google and Firebase Authentication process the sign-in flow. GLang receives your account email and authentication tokens needed to access your vocabulary. Tokens are held in Chrome session storage for the active browser session.</li>
       <li><strong>Preferences:</strong> GLang stores selected settings with Chrome storage sync. If Chrome Sync is enabled, Chrome may synchronize those settings through your Chrome account.</li>
     </ul>
-    <p>GLang does not send a browsing-history feed or general page contents to its operators. Source page details are stored with a vocabulary record only when you choose to save a word. Subtitle text is sent to MyMemory only when you request a translation. English words are sent to DictionaryAPI.dev when you request a dictionary lookup.</p>
+    <p>GLang does not send a browsing-history feed or general page contents to its operators. It reads subtitle data to provide the overlay. Subtitle text is sent to MyMemory only when you request a translation, and dictionary lookups send the selected English word to DictionaryAPI.dev. Vocabulary and source details are saved to Firebase only when you choose to save a word while signed in.</p>
 
     <h2>How information is used and shared</h2>
     <p>GLang shares information with service providers only to provide the feature you request:</p>
@@ -84,9 +111,15 @@
     <h2>Contact</h2>
     <p>For privacy questions or account-data deletion requests, contact: <a href="mailto:smjthebest@gmail.com">smjthebest@gmail.com</a>.</p>
 
-    <footer>
-      This policy applies to the GLang Chrome extension. Update this page whenever GLang's data practices change.
+    </main>
+
+    <footer class="footer">
+      <span>© 2026 GLang</span>
+      <div class="footer-links">
+        <a href="./privacy-policy.html" aria-current="page">Privacy policy</a>
+        <a href="mailto:smjthebest@gmail.com">smjthebest@gmail.com</a>
+      </div>
     </footer>
-  </main>
+  </div>
 </body>
 </html>
