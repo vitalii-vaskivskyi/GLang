@@ -5,7 +5,6 @@ const DEFAULTS = {
   fontSize: 26,
   showEnglish: true,
   showTranslation: true,
-  serverUrl: "http://localhost:5080",
 };
 const ids = Object.keys(DEFAULTS);
 

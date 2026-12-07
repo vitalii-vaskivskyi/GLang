@@ -1,0 +1,9 @@
+// Used only by build-local.ps1. This demo project ID and API key stay on localhost.
+const FIREBASE_CONFIG = Object.freeze({
+  projectId: "demo-glang-local",
+  apiKey: "fake-api-key",
+  googleClientId: "363289805256-6fsfsj6qqe6ejcr9nsb2j22aopoq9u6d.apps.googleusercontent.com",
+  useEmulators: true,
+  authEmulatorUrl: "http://127.0.0.1:9099",
+  firestoreEmulatorUrl: "http://127.0.0.1:8080",
+});

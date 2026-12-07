@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Dual Subs: English + Ukrainian",
+  "name": "GLang",
   "version": "1.0.0",
   "icons": {
     "16": "icons/icon16.png",
@@ -8,9 +8,9 @@
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
-  "description": "Shows full English subtitle phrases with Ukrainian translation on top of videos on any website. Hover a word to translate it.",
-  "permissions": ["storage"],
-  "host_permissions": ["<all_urls>"],
+  "description": "GLang translates English and Polish video subtitles into Ukrainian. Hover words for definitions and pronunciation; save vocabulary.",
+  "permissions": ["storage", "identity"],
+  "host_permissions": ["<all_urls>", "https://identitytoolkit.googleapis.com/*", "https://securetoken.googleapis.com/*", "https://firestore.googleapis.com/*"],
   "background": { "service_worker": "background.js" },
   "action": {
     "default_icon": {
@@ -18,7 +18,7 @@
       "32": "icons/icon32.png"
     },
     "default_popup": "popup.html",
-    "default_title": "Dual Subs"
+    "default_title": "GLang"
   },
   "content_scripts": [
     {

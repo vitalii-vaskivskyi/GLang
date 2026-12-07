@@ -35,6 +35,8 @@ node_modules/
 dist/
 build/
 coverage/
+/ChromeExtension/local-build/
+/.firebase-emulator-data/
 
 # Package managers
 .npm/

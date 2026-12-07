@@ -1,6 +1,6 @@
 (() => {
-  if (window.__dualSubsLoaded) return;
-  window.__dualSubsLoaded = true;
+  if (window.__glangLoaded) return;
+  window.__glangLoaded = true;
 
   const IS_YT = /(^|\.)youtube\.com$/.test(location.hostname);
   const DEFAULTS = {
@@ -12,7 +12,7 @@
     showTranslation: true,
   };
   let settings = { ...DEFAULTS };
-  const log = (...a) => console.debug("[DualSubs]", ...a);
+  const log = (...a) => console.debug("[GLang]", ...a);
 
   /* ---------------- state ---------------- */
 
@@ -55,7 +55,7 @@
     for (const k in changes) settings[k] = changes[k].newValue;
     applySettings();
     shownKey = "";
-    if ("source" in changes || "target" in changes || "serverUrl" in changes) {
+    if ("source" in changes || "target" in changes) {
       trByText.clear();
       recentFail.clear();
       startPreload();
@@ -543,7 +543,7 @@
   }
 
   window.addEventListener("message", (e) => {
-    if (e.source !== window || !e.data || e.data.source !== "dualsubs") return;
+    if (e.source !== window || !e.data || e.data.source !== "glang") return;
     const d = e.data;
     if (d.kind === "yt") {
       if (IS_YT) handleTimedtextUrl(d.url);
@@ -585,15 +585,15 @@
 
   function buildOverlay() {
     overlay = document.createElement("div");
-    overlay.id = "dualsubs-overlay";
+    overlay.id = "glang-overlay";
     enEl = document.createElement("div");
-    enEl.className = "dualsubs-en";
+    enEl.className = "glang-en";
     trEl = document.createElement("div");
-    trEl.className = "dualsubs-tr";
+    trEl.className = "glang-tr";
     tip = document.createElement("div");
-    tip.id = "dualsubs-tip";
+    tip.id = "glang-tip";
     tipBox = document.createElement("div");
-    tipBox.className = "dualsubs-tip-box";
+    tipBox.className = "glang-tip-box";
     tip.append(tipBox);
     overlay.append(enEl, trEl, tip);
 
@@ -660,8 +660,8 @@
     if (!enEl) return;
     const phrase = selectedSubtitlePhrase();
     const range = phrase && window.getSelection().getRangeAt(0);
-    enEl.querySelectorAll(".dualsubs-word").forEach((span) => {
-      span.classList.toggle("dualsubs-word-selected", !!(range && range.intersectsNode(span)));
+    enEl.querySelectorAll(".glang-word").forEach((span) => {
+      span.classList.toggle("glang-word-selected", !!(range && range.intersectsNode(span)));
     });
   }
 
@@ -699,7 +699,7 @@
         return;
       }
       const span = document.createElement("span");
-      span.className = "dualsubs-word";
+      span.className = "glang-word";
       span.textContent = part;
       span.addEventListener("mouseenter", () => {
         if (suppressWordHover || selectedSubtitlePhrase()) return;
@@ -714,28 +714,28 @@
     if (!word) return;
 
     tipBox.textContent = "";
-    tipBox.className = "dualsubs-tip-box dualsubs-dictionary";
+    tipBox.className = "glang-tip-box glang-dictionary";
     tipBox.dataset.word = word;
     tipBox.dataset.kind = phrase ? "phrase" : "word";
 
     const header = document.createElement("div");
-    header.className = "dualsubs-dict-header";
+    header.className = "glang-dict-header";
     const title = document.createElement("div");
-    title.className = "dualsubs-dict-title";
+    title.className = "glang-dict-title";
     title.textContent = word;
     const meta = document.createElement("span");
-    meta.className = "dualsubs-dict-meta";
+    meta.className = "glang-dict-meta";
     meta.textContent = "Expand for details";
     if (phrase) meta.textContent = "Selected phrase";
     title.append(meta);
     const speaker = document.createElement("button");
     speaker.type = "button";
-    speaker.className = "dualsubs-sound";
+    speaker.className = "glang-sound";
     speaker.title = "Listen";
     speaker.textContent = "🔊";
     const expand = document.createElement("button");
     expand.type = "button";
-    expand.className = "dualsubs-expand";
+    expand.className = "glang-expand";
     expand.title = "Show dictionary details";
     expand.setAttribute("aria-expanded", "false");
     expand.textContent = "⌄";
@@ -744,44 +744,44 @@
     header.append(title, speaker);
 
     const translation = document.createElement("div");
-    translation.className = "dualsubs-dict-translation";
+    translation.className = "glang-dict-translation";
     translation.textContent = "…";
 
     const tags = document.createElement("div");
-    tags.className = "dualsubs-dict-tags";
+    tags.className = "glang-dict-tags";
 
     const synonyms = document.createElement("div");
-    synonyms.className = "dualsubs-dict-synonyms";
+    synonyms.className = "glang-dict-synonyms";
     const synonymTitle = document.createElement("span");
     synonymTitle.textContent = "Similar";
     synonyms.append(synonymTitle);
 
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "dualsubs-save";
+    btn.className = "glang-save";
     btn.textContent = "♡";
-    btn.title = "Add to saved words";
-    btn.setAttribute("aria-label", "Add to saved words");
+    btn.title = "Add to vocabulary";
+    btn.setAttribute("aria-label", "Add to vocabulary");
     btn.disabled = true;
     const details = document.createElement("div");
-    details.className = "dualsubs-dict-details";
+    details.className = "glang-dict-details";
     details.append(tags, synonyms);
 
     const actions = document.createElement("div");
-    actions.className = "dualsubs-dict-actions";
+    actions.className = "glang-dict-actions";
     const viewBtn = document.createElement("button");
     viewBtn.type = "button";
-    viewBtn.className = "dualsubs-dict-action dualsubs-view-saved";
+    viewBtn.className = "glang-dict-action glang-view-saved";
     viewBtn.textContent = "↗";
-    viewBtn.title = "View saved word";
-    viewBtn.setAttribute("aria-label", "View saved word");
+    viewBtn.title = "View vocabulary entry";
+    viewBtn.setAttribute("aria-label", "View vocabulary entry");
     viewBtn.hidden = true;
     const removeBtn = document.createElement("button");
     removeBtn.type = "button";
-    removeBtn.className = "dualsubs-dict-action dualsubs-remove-saved";
+    removeBtn.className = "glang-dict-action glang-remove-saved";
     removeBtn.textContent = "🗑";
-    removeBtn.title = "Remove saved word";
-    removeBtn.setAttribute("aria-label", "Remove saved word");
+    removeBtn.title = "Remove from vocabulary";
+    removeBtn.setAttribute("aria-label", "Remove from vocabulary");
     removeBtn.hidden = true;
     actions.append(btn, viewBtn, removeBtn);
     tipBox.append(header, translation, details, actions);
@@ -813,13 +813,13 @@
         const blank = document.createElement("span");
         blank.dataset.synonym = "true";
         blank.textContent = "—";
-        blank.className = "dualsubs-synonym-muted";
+        blank.className = "glang-synonym-muted";
         synonyms.append(blank);
       } else {
         words.forEach((value) => {
           const chip = document.createElement("span");
           chip.dataset.synonym = "true";
-          chip.className = "dualsubs-synonym";
+          chip.className = "glang-synonym";
           chip.textContent = value;
           synonyms.append(chip);
         });
@@ -855,7 +855,7 @@
     };
     speaker.onclick = speak;
     expand.onclick = () => {
-      const expanded = tipBox.classList.toggle("dualsubs-expanded");
+      const expanded = tipBox.classList.toggle("glang-expanded");
       expand.setAttribute("aria-expanded", String(expanded));
       expand.title = expanded ? "Hide dictionary details" : "Show dictionary details";
       expand.textContent = expanded ? "⌃" : "⌄";
@@ -865,16 +865,17 @@
 
     const [tr, savedResponse] = await Promise.all([
       translateText(word),
-      bg({ type: "checkSavedWord", word, sourceLanguage: settings.source, pageUrl: location.href, videoTimeSeconds: primary ? primary.currentTime : 0 }),
+      bg({ type: "findVocabularyOccurrence", word, sourceLanguage: settings.source, pageUrl: location.href, videoTimeSeconds: primary ? primary.currentTime : 0 }),
     ]);
     if (tipBox.dataset.word !== word) return;
     translation.textContent = tr || "?";
 
     let savedId = savedResponse.ok ? savedResponse.occurrenceId : null;
+    let savedEntryId = savedResponse.ok ? savedResponse.id : null;
     const renderSavedState = () => {
       const isSaved = !!savedId;
       btn.textContent = isSaved ? "✓" : "♡";
-      btn.title = isSaved ? "Already saved" : "Add to saved words";
+      btn.title = isSaved ? "In vocabulary" : "Add to vocabulary";
       btn.setAttribute("aria-label", btn.title);
       btn.disabled = false;
       btn.hidden = isSaved;
@@ -889,7 +890,7 @@
       btn.textContent = "…";
       btn.title = "Saving word";
       const r = await bg({
-        type: "saveWord",
+        type: "saveVocabularyTerm",
         word,
         sourceLanguage: settings.source,
         translation: tr || "",
@@ -900,9 +901,11 @@
       });
       if (r.ok) {
         savedId = r.occurrenceId;
+        savedEntryId = r.id;
         if (!savedId) {
-          const current = await bg({ type: "checkSavedWord", word, sourceLanguage: settings.source, pageUrl: location.href, videoTimeSeconds: primary ? primary.currentTime : 0 });
+          const current = await bg({ type: "findVocabularyOccurrence", word, sourceLanguage: settings.source, pageUrl: location.href, videoTimeSeconds: primary ? primary.currentTime : 0 });
           savedId = current.ok ? current.occurrenceId : null;
+          savedEntryId = current.ok ? current.id : savedEntryId;
         }
         renderSavedState();
       }
@@ -913,19 +916,19 @@
       }
       positionTip(span);
     });
-    viewBtn.addEventListener("click", () => bg({ type: "openSavedWords", word, sourceLanguage: settings.source }));
+    viewBtn.addEventListener("click", () => bg({ type: "openVocabulary", word, sourceLanguage: settings.source }));
     removeBtn.addEventListener("click", async () => {
       if (!savedId) return;
       removeBtn.disabled = true;
       removeBtn.textContent = "…";
-      const result = await bg({ type: "removeSavedWord", id: savedId });
+      const result = await bg({ type: "deleteVocabularyOccurrence", entryId: savedEntryId, occurrenceId: savedId });
       if (result.ok) {
         savedId = null;
         renderSavedState();
       } else {
         removeBtn.disabled = false;
         removeBtn.textContent = "🗑";
-        removeBtn.title = result.error || "Could not remove saved word";
+        removeBtn.title = result.error || "Could not remove vocabulary entry";
       }
       positionTip(span);
     });
@@ -1000,7 +1003,7 @@
     const root = document.documentElement;
     if (!primary || !settings.enabled || !primary.isConnected) {
       overlay.style.display = "none";
-      root.classList.remove("dualsubs-hide-native");
+      root.classList.remove("glang-hide-native");
       return;
     }
     overlay.style.display = "";
@@ -1014,7 +1017,7 @@
       if (nextIdx >= 0) preloadWindow(nextIdx);
     }
     const live = idx < 0 ? liveCaptionText() : "";
-    root.classList.toggle("dualsubs-hide-native", !!activeCues || IS_YT || !!live);
+    root.classList.toggle("glang-hide-native", !!activeCues || IS_YT || !!live);
 
     if (idx >= 0) {
       const text = activeCues[idx].text;

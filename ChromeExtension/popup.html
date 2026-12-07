@@ -102,17 +102,7 @@
   }
   .range-wrap { display: flex; align-items: center; gap: 8px; }
   #fontValue { min-width: 34px; color: var(--muted); font-size: 11px; text-align: right; }
-  #serverUrl {
-    width: 145px;
-    height: 32px;
-    padding: 0 8px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    color: var(--text);
-    background: #111827;
-    outline: none;
-  }
-  #serverUrl:focus, select:focus { border-color: var(--accent-strong); }
+  select:focus { border-color: var(--accent-strong); }
   .section-title {
     display: flex;
     align-items: center;
@@ -170,9 +160,9 @@
 </head>
 <body>
   <header class="header">
-    <div class="logo">CC</div>
+    <div class="logo">GL</div>
     <div>
-      <h1>Dual Subs</h1>
+      <h1>GLang</h1>
       <div class="subtitle">Language learning overlay</div>
     </div>
   </header>
@@ -203,11 +193,10 @@
     <div id="found"></div>
   </div>
   <div class="card">
-    <label><span class="control-label">API server</span><input type="text" id="serverUrl"></label>
     <div class="hint">Polish subtitles are translated through English to Ukrainian.</div>
   </div>
   <div class="actions">
-    <button class="action" id="saved">Saved words</button>
+    <button class="action" id="saved">Vocabulary</button>
     <button class="action primary" id="load">Load .srt / .vtt</button>
   </div>
   <input type="file" id="file" accept=".srt,.vtt,text/vtt" hidden>

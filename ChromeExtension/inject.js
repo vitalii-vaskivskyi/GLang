@@ -9,7 +9,7 @@
 
   const post = (data) => {
     try {
-      window.postMessage({ source: "dualsubs", ...data }, "*");
+      window.postMessage({ source: "glang", ...data }, "*");
     } catch (e) {}
   };
 

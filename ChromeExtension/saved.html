@@ -2,7 +2,7 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>Saved words</title>
+<title>GLang Vocabulary</title>
 <style>
   :root {
     --bg: #0b1020;
@@ -27,6 +27,19 @@
   }
   main { max-width: 1120px; margin: 0 auto; }
   .header { display: flex; align-items: end; justify-content: space-between; margin-bottom: 18px; }
+  .account { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
+  .auth-panel { max-width: 430px; margin: 40px auto; padding: 24px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+  .auth-panel h2 { margin: 0 0 8px; }
+  .auth-panel p { color: var(--muted); }
+  .local-auth-form { display: grid; gap: 10px; }
+  .local-auth-form label { display: grid; gap: 5px; color: var(--muted); font-size: 12px; }
+  .local-auth-form input { width: 100%; height: 38px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; color: var(--text); background: var(--surface-2); }
+  .local-auth-actions { display: flex; gap: 8px; }
+  .local-auth-actions button { flex: 1; }
+  .auth-panel button, .account button { border: 1px solid var(--border); border-radius: 8px; color: var(--text); background: var(--surface-2); padding: 9px 13px; cursor: pointer; }
+  .auth-panel button { width: 100%; }
+  .auth-panel #authMsg { margin-top: 12px; color: #fecaca; }
+  .auth-hidden { display: none !important; }
   .eyebrow { margin: 0 0 4px; color: var(--accent); font-size: 11px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; }
   h1 { margin: 0; font-size: 28px; letter-spacing: -0.7px; }
   .bar { display: flex; gap: 12px; align-items: center; margin: 0 0 16px; }
@@ -127,10 +140,27 @@
   <main>
     <div class="header">
       <div>
-        <p class="eyebrow">Vocabulary library</p>
-        <h1>Saved words</h1>
+        <p class="eyebrow">GLang Vocabulary</p>
+        <h1>Vocabulary</h1>
       </div>
+      <div class="account"><span id="accountEmail"></span><button id="signOut" type="button" class="auth-hidden">Sign out</button></div>
     </div>
+    <section id="authPanel" class="auth-panel auth-hidden">
+      <h2>Sign in to your vocabulary</h2>
+      <p>Your vocabulary and subtitle examples are stored in your private Firebase account.</p>
+      <p>Firebase is configured with this extension. Sign in to open your private vocabulary.</p>
+      <button id="signIn" type="button">Continue with Google</button>
+      <form id="localAuthForm" class="local-auth-form auth-hidden">
+        <label>Test email<input id="localEmail" type="email" autocomplete="username" required></label>
+        <label>Test password<input id="localPassword" type="password" autocomplete="current-password" minlength="6" required></label>
+        <div class="local-auth-actions">
+          <button id="localSignIn" type="button">Sign in</button>
+          <button id="localCreateAccount" type="button">Create test user</button>
+        </div>
+      </form>
+      <div id="authMsg"></div>
+    </section>
+    <div id="libraryContent" class="auth-hidden">
     <div class="bar">
       <input id="search" type="search" placeholder="Search your vocabulary…">
       <select id="pageTitleFilter" aria-label="Filter by page title">
@@ -138,14 +168,14 @@
       </select>
       <span id="count"></span>
     </div>
-    <div class="categories" role="tablist" aria-label="Saved word language">
-      <button class="category-btn active" type="button" role="tab" aria-selected="true" data-language="en">English words</button>
-      <button class="category-btn" type="button" role="tab" aria-selected="false" data-language="pl">Polish words</button>
+    <div class="categories" role="tablist" aria-label="Vocabulary language">
+      <button class="category-btn active" type="button" role="tab" aria-selected="true" data-language="en">English</button>
+      <button class="category-btn" type="button" role="tab" aria-selected="false" data-language="pl">Polish</button>
     </div>
     <div id="msg"></div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th></th><th>Word</th><th>Translation</th><th>Subtitle context</th><th>Page</th><th>Video time</th><th>Saved</th><th>Actions</th></tr></thead>
+        <thead><tr><th></th><th>Term</th><th>Translation</th><th>Subtitle context</th><th>Page</th><th>Video time</th><th>Added</th><th>Actions</th></tr></thead>
         <tbody id="rows"></tbody>
       </table>
     </div>
@@ -153,6 +183,7 @@
       <button id="previousPage" type="button">Previous</button>
       <span id="pageLabel">Page 1 of 1</span>
       <button id="nextPage" type="button">Next</button>
+    </div>
     </div>
   </main>
   <dialog id="detailsDialog" aria-labelledby="detailsWord">

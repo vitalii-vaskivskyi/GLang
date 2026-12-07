@@ -1,4 +1,3 @@
-const DEFAULT_SERVER = "http://localhost:5080";
 const rows = document.getElementById("rows");
 const msg = document.getElementById("msg");
 const count = document.getElementById("count");
@@ -13,6 +12,19 @@ const pageLabel = document.getElementById("pageLabel");
 let selectedLanguage = "en";
 let page = 1;
 let totalPages = 1;
+let currentUser = null;
+const authPanel = document.getElementById("authPanel");
+const libraryContent = document.getElementById("libraryContent");
+const accountEmail = document.getElementById("accountEmail");
+const authMsg = document.getElementById("authMsg");
+const signInButton = document.getElementById("signIn");
+const signOutButton = document.getElementById("signOut");
+const localAuthForm = document.getElementById("localAuthForm");
+const localEmail = document.getElementById("localEmail");
+const localPassword = document.getElementById("localPassword");
+const localSignInButton = document.getElementById("localSignIn");
+const localCreateButton = document.getElementById("localCreateAccount");
+let useFirebaseEmulators = false;
 const requestedLanguage = new URLSearchParams(location.search).get("sourceLanguage");
 if (requestedLanguage === "en" || requestedLanguage === "pl") selectedLanguage = requestedLanguage;
 categoryButtons.forEach((button) => {
@@ -21,9 +33,13 @@ categoryButtons.forEach((button) => {
   button.setAttribute("aria-selected", String(active));
 });
 
-async function api(path, options) {
-  const { serverUrl } = await chrome.storage.sync.get({ serverUrl: DEFAULT_SERVER });
-  return fetch((serverUrl || DEFAULT_SERVER).replace(/\/+$/, "") + path, options);
+function bg(message) {
+  return new Promise((resolve, reject) => chrome.runtime.sendMessage(message, (response) => {
+    const transportError = chrome.runtime.lastError;
+    if (transportError) return reject(new Error(transportError.message));
+    if (!response?.ok) return reject(new Error(response?.error || "Firebase request failed."));
+    resolve(response);
+  }));
 }
 
 function fmtTime(sec) {
@@ -144,13 +160,7 @@ function toggleOccurrences(word, row) {
       const saveButton = makeIconButton("save", "Save occurrence", "save-btn", async () => {
         saveButton.disabled = true;
         try {
-          const response = await api(`/api/saved-word-occurrences/${occurrence.id}`, {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ translation: translationInput.value, context: contextInput.value }),
-          });
-          if (!response.ok) throw new Error("Could not update occurrence.");
-          const updated = await response.json();
+          const { occurrence: updated } = await bg({ type: "updateOccurrence", id: word.id, occurrenceId: occurrence.id, update: { translation: translationInput.value, context: contextInput.value } });
           Object.assign(occurrence, updated);
           word.occurrences = word.occurrences.map((entry) => entry.id === updated.id ? updated : entry);
           word.latestOccurrence = word.occurrences[0] || null;
@@ -191,7 +201,7 @@ function showDetails(word) {
   const title = document.createElement("div");
   const eyebrow = document.createElement("p");
   eyebrow.className = "eyebrow";
-  eyebrow.textContent = "Saved word details";
+  eyebrow.textContent = "Vocabulary entry";
   const wordTitle = document.createElement("h2");
   wordTitle.id = "detailsWord";
   wordTitle.textContent = word.word;
@@ -264,13 +274,7 @@ function showDetails(word) {
         const save = makeButton("Save", "save-btn", async () => {
           save.disabled = true;
           try {
-            const response = await api(`/api/saved-word-occurrences/${occurrence.id}`, {
-              method: "PUT",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ translation: translation.value, context: subtitle.value }),
-            });
-            if (!response.ok) throw new Error("Could not update occurrence.");
-            const updated = await response.json();
+            const { occurrence: updated } = await bg({ type: "updateOccurrence", id: word.id, occurrenceId: occurrence.id, update: { translation: translation.value, context: subtitle.value } });
             word.occurrences = word.occurrences.map((entry) => entry.id === updated.id ? updated : entry);
             word.latestOccurrence = word.occurrences[0] || null;
             detailsDialog.close();
@@ -287,8 +291,7 @@ function showDetails(word) {
         actions.replaceChildren(save, cancel, remove);
       });
       const remove = makeIconButton("delete", "Remove occurrence", "cancel-btn", async () => {
-        const deleted = await api(`/api/saved-word-occurrences/${occurrence.id}`, { method: "DELETE" });
-        if (!deleted.ok && deleted.status !== 404) { msg.textContent = "Could not remove occurrence."; return; }
+        await bg({ type: "deleteOccurrence", id: word.id, occurrenceId: occurrence.id });
         word.occurrences = word.occurrences.filter((item) => item.id !== occurrence.id);
         word.occurrenceCount = word.occurrences.length;
         detailsDialog.close();
@@ -339,7 +342,7 @@ function beginEdit(word, row) {
   const saveButton = makeButton("Save", "save-btn", async () => {
     const updatedWord = wordInput.value.trim();
     if (!updatedWord) {
-      msg.textContent = "Word is required.";
+      msg.textContent = "Term is required.";
       wordInput.focus();
       return;
     }
@@ -347,26 +350,13 @@ function beginEdit(word, row) {
     cancelButton.disabled = true;
     msg.textContent = "";
     try {
-      const response = await api("/api/saved-words/" + word.id, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ word: updatedWord, translation: translationInput.value, context: contextInput.value }),
-      });
-      if (!response.ok) {
-        const detail = await response.text();
-        throw new Error(detail || `Server error ${response.status}`);
-      }
+      const { entry: updatedEntry } = await bg({ type: "updateVocabulary", id: word.id, update: { word: updatedWord } });
       if (word.latestOccurrence) {
-        const occurrenceResponse = await api("/api/saved-word-occurrences/" + word.latestOccurrence.id, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ translation: translationInput.value, context: contextInput.value }),
-        });
-        if (!occurrenceResponse.ok) throw new Error("Could not update occurrence details.");
+        await bg({ type: "updateOccurrence", id: updatedEntry.id, occurrenceId: word.latestOccurrence.id, update: { translation: translationInput.value, context: contextInput.value } });
       }
       load();
     } catch (error) {
-      msg.textContent = error instanceof Error ? error.message : "Could not update saved word.";
+      msg.textContent = error instanceof Error ? error.message : "Could not update vocabulary entry.";
       saveButton.disabled = false;
       cancelButton.disabled = false;
     }
@@ -378,28 +368,17 @@ function beginEdit(word, row) {
 }
 
 async function load() {
+  if (!currentUser) return;
   msg.textContent = "";
-  let res;
+  let result;
   try {
-    const params = new URLSearchParams({
-      search: search.value.trim(),
-      sourceLanguage: selectedLanguage,
-      page: String(page),
-      pageSize: "50",
-    });
-    if (pageTitleFilter.value) params.set("pageTitle", pageTitleFilter.value);
-    res = await api("/api/saved-words?" + params);
+    result = await bg({ type: "listVocabulary", params: { search: search.value.trim(), sourceLanguage: selectedLanguage, page: String(page), pageSize: "50", pageTitle: pageTitleFilter.value } });
   } catch (e) {
     rows.textContent = "";
     count.textContent = "";
-    msg.textContent = "Server not reachable. Start the SavedWordsApi project and check the Server address in the extension popup.";
+    msg.textContent = e instanceof Error ? e.message : "Could not load your vocabulary.";
     return;
   }
-  if (!res.ok) {
-    msg.textContent = "Server error " + res.status;
-    return;
-  }
-  const result = await res.json();
   const list = result.items;
   totalPages = result.totalPages;
   if (page > totalPages) {
@@ -454,15 +433,14 @@ async function load() {
     actions.append(
       makeIconButton("view", "View details", "details-btn", () => showDetails(w)),
       makeIconButton("edit", "Edit word", "edit-btn", () => beginEdit(w, tr)),
-      makeIconButton("delete", "Delete saved word", "delete-btn", async (event) => {
+      makeIconButton("delete", "Delete vocabulary entry", "delete-btn", async (event) => {
         const button = event.currentTarget;
         button.disabled = true;
         try {
-          const response = await api("/api/saved-words/" + w.id, { method: "DELETE" });
-          if (!response.ok && response.status !== 404) throw new Error(`Server error ${response.status}`);
+          await bg({ type: "deleteVocabulary", id: w.id });
           load();
         } catch (error) {
-          msg.textContent = error instanceof Error ? error.message : "Could not delete saved word.";
+          msg.textContent = error instanceof Error ? error.message : "Could not delete vocabulary entry.";
           button.disabled = false;
         }
       }),
@@ -474,10 +452,7 @@ async function load() {
 }
 
 async function loadPageTitles() {
-  const params = new URLSearchParams({ sourceLanguage: selectedLanguage });
-  const response = await api("/api/saved-words/page-titles?" + params);
-  if (!response.ok) throw new Error("Could not load page title filters.");
-  const titles = await response.json();
+  const { items: titles } = await bg({ type: "listVocabularyPageTitles", sourceLanguage: selectedLanguage });
   const previousSelection = pageTitleFilter.value;
   pageTitleFilter.textContent = "";
   const allOption = document.createElement("option");
@@ -522,7 +497,84 @@ search.addEventListener("input", () => {
 pageTitleFilter.addEventListener("change", () => { page = 1; load(); });
 previousPage.addEventListener("click", () => { if (page > 1) { page -= 1; load(); } });
 nextPage.addEventListener("click", () => { if (page < totalPages) { page += 1; load(); } });
-loadPageTitles().then(load).catch((error) => {
-  msg.textContent = error instanceof Error ? error.message : "Could not load page title filters.";
-  load();
+async function showAccount() {
+  let user;
+  try {
+    const config = await bg({ type: "firebaseOAuthConfig" });
+    useFirebaseEmulators = !!config.useEmulators;
+    signInButton.classList.toggle("auth-hidden", !config.googleClientId);
+    localAuthForm.classList.toggle("auth-hidden", !useFirebaseEmulators);
+    ({ user } = await bg({ type: "firebaseSession" }));
+  } catch (error) {
+    currentUser = null;
+    authPanel.classList.remove("auth-hidden");
+    libraryContent.classList.add("auth-hidden");
+    authMsg.textContent = error instanceof Error ? error.message : "Could not check your Firebase session.";
+    return;
+  }
+  currentUser = user;
+  authPanel.classList.toggle("auth-hidden", !!user);
+  libraryContent.classList.toggle("auth-hidden", !user);
+  signOutButton.classList.toggle("auth-hidden", !user);
+  accountEmail.textContent = user?.email || "";
+  authMsg.textContent = "";
+  if (user) {
+    try { await loadPageTitles().then(load); }
+    catch (error) { msg.textContent = error instanceof Error ? error.message : "Could not load your vocabulary."; }
+  }
+}
+
+signInButton.addEventListener("click", async () => {
+  signInButton.disabled = true;
+  authMsg.textContent = "Opening Google sign-in…";
+  try {
+    const config = await bg({ type: "firebaseOAuthConfig" });
+    if (!config.googleClientId) throw new Error("Firebase Google sign-in is not configured.");
+    const redirectUri = chrome.identity.getRedirectURL();
+    const nonceBytes = crypto.getRandomValues(new Uint8Array(24));
+    const nonce = btoa(String.fromCharCode(...nonceBytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    const params = new URLSearchParams({ client_id: config.googleClientId, response_type: "id_token", redirect_uri: redirectUri, scope: "openid email profile", nonce, prompt: "select_account" });
+    const resultUrl = await chrome.identity.launchWebAuthFlow({ url: "https://accounts.google.com/o/oauth2/v2/auth?" + params, interactive: true });
+    const fragment = new URLSearchParams(new URL(resultUrl).hash.slice(1));
+    const googleIdToken = fragment.get("id_token");
+    if (!googleIdToken) throw new Error(fragment.get("error_description") || fragment.get("error") || "Google sign-in did not return an ID token.");
+    const tokenPayload = JSON.parse(atob(googleIdToken.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    if (tokenPayload.nonce !== nonce || tokenPayload.aud !== config.googleClientId || tokenPayload.exp * 1000 <= Date.now()) throw new Error("Google sign-in response could not be verified.");
+    const { user } = await bg({ type: "firebaseSignIn", googleIdToken });
+    currentUser = user;
+    await showAccount();
+  } catch (error) {
+    authMsg.textContent = error instanceof Error ? error.message : "Google sign-in failed.";
+  } finally {
+    signInButton.disabled = false;
+  }
 });
+async function localSignIn(createAccount) {
+  if (!localEmail.value.trim() || !localPassword.value) {
+    authMsg.textContent = "Enter a test email and password (at least 6 characters).";
+    return;
+  }
+  localSignInButton.disabled = true;
+  localCreateButton.disabled = true;
+  authMsg.textContent = createAccount ? "Creating local test account…" : "Signing in to local Firebase…";
+  try {
+    await bg({ type: "firebaseLocalSignIn", email: localEmail.value, password: localPassword.value, createAccount });
+    localPassword.value = "";
+    await showAccount();
+  } catch (error) {
+    authMsg.textContent = error instanceof Error ? error.message : "Local Firebase sign-in failed.";
+  } finally {
+    localSignInButton.disabled = false;
+    localCreateButton.disabled = false;
+  }
+}
+localSignInButton.addEventListener("click", () => localSignIn(false));
+localCreateButton.addEventListener("click", () => localSignIn(true));
+signOutButton.addEventListener("click", async () => {
+  await bg({ type: "firebaseSignOut" });
+  currentUser = null;
+  rows.textContent = "";
+  count.textContent = "";
+  await showAccount();
+});
+showAccount();
