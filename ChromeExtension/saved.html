@@ -56,7 +56,8 @@
   input[type="search"]:focus { border-color: rgba(167, 139, 250, 0.65); box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.1); }
   #count { color: var(--muted); font-size: 13px; }
   #pageTitleFilter { min-width: 180px; height: 42px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; color: var(--text); background: var(--surface-2); }
-  .categories { display: flex; gap: 8px; margin: 0 0 14px; }
+  .categories { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; }
+  #languageFilter { min-width: 180px; height: 38px; padding: 0 10px; border: 1px solid var(--border); border-radius: 9px; color: var(--text); background: var(--surface-2); }
   .category-btn { border-color: var(--border); color: var(--muted); background: transparent; }
   .category-btn.active { border-color: rgba(167, 139, 250, 0.45); color: #ddd6fe; background: rgba(109, 76, 190, 0.24); }
   .pagination { display: flex; justify-content: center; align-items: center; gap: 12px; margin: 14px 0 0; color: var(--muted); font-size: 13px; }
@@ -71,6 +72,7 @@
   tbody tr:last-child td { border-bottom: 0; }
   td.word { color: #ede9fe; font-size: 15px; font-weight: 750; }
   td.small { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  td.page-cell { font-size: 11px; }
   td.context-cell { min-width: 180px; max-width: 300px; color: #cbd5e1; font-size: 12px; }
   .occurrence-row > td { padding: 8px 18px 16px; background: rgba(15, 23, 42, .65); }
   .occurrence-table { border: 1px solid var(--border); border-radius: 9px; overflow: hidden; font-size: 12px; }
@@ -168,9 +170,9 @@
       </select>
       <span id="count"></span>
     </div>
-    <div class="categories" role="tablist" aria-label="Vocabulary language">
-      <button class="category-btn active" type="button" role="tab" aria-selected="true" data-language="en">English</button>
-      <button class="category-btn" type="button" role="tab" aria-selected="false" data-language="pl">Polish</button>
+    <div class="categories">
+      <label for="languageFilter">Term language</label>
+      <select id="languageFilter" aria-label="Filter by term language"></select>
     </div>
     <div id="msg"></div>
     <div class="table-wrap">
@@ -189,6 +191,7 @@
   <dialog id="detailsDialog" aria-labelledby="detailsWord">
     <div class="detail-content" id="detailsContent"></div>
   </dialog>
+  <script src="languages.js"></script>
   <script src="saved.js"></script>
 </body>
 </html>

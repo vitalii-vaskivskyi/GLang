@@ -9,9 +9,11 @@ const DEFAULTS = {
 const ids = Object.keys(DEFAULTS);
 
 chrome.storage.sync.get(DEFAULTS, (s) => {
+  populateMyMemoryLanguageSelect(document.getElementById("source"), s.source);
+  populateMyMemoryLanguageSelect(document.getElementById("target"), s.target);
   ids.forEach((id) => {
     const el = document.getElementById(id);
-    const value = id === "target" && s[id] !== DEFAULTS.target ? DEFAULTS.target : s[id];
+    const value = (id === "source" || id === "target") ? el.value : s[id];
     if (value !== s[id]) chrome.storage.sync.set({ [id]: value });
     if (el.type === "checkbox") el.checked = value;
     else el.value = value;
@@ -76,7 +78,7 @@ async function showFound() {
     if (f.pickedId) {
       const auto = document.createElement("button");
       auto.className = "item";
-      auto.textContent = "↺ Automatic (newest English file)";
+      auto.textContent = "↺ Automatic (selected source language)";
       auto.onclick = () => {
         sendToFrame(tab.id, f.frameId, { type: "pickSub", id: null });
         setTimeout(showFound, 300);
@@ -86,7 +88,7 @@ async function showFound() {
     for (const c of f.list) {
       const b = document.createElement("button");
       b.className = "item" + (c.id === f.activeId ? " active" : "");
-      b.textContent = (c.english ? "EN" : "??") + " · " + c.count + " phrases · " + c.label;
+      b.textContent = (c.english ? "EN" : "SUB") + " · " + c.count + " phrases · " + c.label;
       b.onclick = () => {
         sendToFrame(tab.id, f.frameId, { type: "pickSub", id: c.id });
         setTimeout(showFound, 300);

@@ -5,7 +5,7 @@ const search = document.getElementById("search");
 const pageTitleFilter = document.getElementById("pageTitleFilter");
 const detailsDialog = document.getElementById("detailsDialog");
 const detailsContent = document.getElementById("detailsContent");
-const categoryButtons = [...document.querySelectorAll(".category-btn")];
+const languageFilter = document.getElementById("languageFilter");
 const previousPage = document.getElementById("previousPage");
 const nextPage = document.getElementById("nextPage");
 const pageLabel = document.getElementById("pageLabel");
@@ -26,12 +26,9 @@ const localSignInButton = document.getElementById("localSignIn");
 const localCreateButton = document.getElementById("localCreateAccount");
 let useFirebaseEmulators = false;
 const requestedLanguage = new URLSearchParams(location.search).get("sourceLanguage");
-if (requestedLanguage === "en" || requestedLanguage === "pl") selectedLanguage = requestedLanguage;
-categoryButtons.forEach((button) => {
-  const active = button.dataset.language === selectedLanguage;
-  button.classList.toggle("active", active);
-  button.setAttribute("aria-selected", String(active));
-});
+if (isMyMemoryLanguage(requestedLanguage)) selectedLanguage = requestedLanguage;
+populateMyMemoryLanguageSelect(languageFilter, selectedLanguage);
+selectedLanguage = languageFilter.value;
 
 function bg(message) {
   return new Promise((resolve, reject) => chrome.runtime.sendMessage(message, (response) => {
@@ -127,7 +124,7 @@ function toggleOccurrences(word, row) {
   table.className = "occurrence-table";
   const head = document.createElement("thead");
   const headRow = document.createElement("tr");
-  for (const label of ["Movie / page", "Translation", "Subtitle context", "Time", "Saved", "Actions"]) {
+  for (const label of ["Translation", "Subtitle context", "Page", "Time", "Saved", "Actions"]) {
     const th = document.createElement("th");
     th.textContent = label;
     headRow.append(th);
@@ -137,6 +134,7 @@ function toggleOccurrences(word, row) {
   for (const occurrence of occurrences) {
     const itemRow = document.createElement("tr");
     const sourceCell = document.createElement("td");
+    sourceCell.className = "page-cell";
     const source = document.createElement("a");
     source.href = linkWithTime(occurrence.url, occurrence.videoTimeSeconds);
     source.target = "_blank";
@@ -182,9 +180,21 @@ function toggleOccurrences(word, row) {
       contextCell.replaceChildren(contextInput);
       actions.replaceChildren(saveButton, cancelButton);
     });
-    actions.append(editButton);
+    const removeButton = makeIconButton("delete", "Remove occurrence", "delete-btn", async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      msg.textContent = "";
+      try {
+        await bg({ type: "deleteOccurrence", id: word.id, occurrenceId: occurrence.id });
+        await load();
+      } catch (error) {
+        msg.textContent = error instanceof Error ? error.message : "Could not remove occurrence.";
+        button.disabled = false;
+      }
+    });
+    actions.append(editButton, removeButton);
     actionCell.append(actions);
-    itemRow.append( sourceCell, translationCell, contextCell, cell(fmtTime(occurrence.videoTimeSeconds), "small"), cell(new Date(occurrence.savedAtUtc).toLocaleString(), "small"), actionCell);
+    itemRow.append(translationCell, contextCell, sourceCell, cell(fmtTime(occurrence.videoTimeSeconds), "small"), cell(new Date(occurrence.savedAtUtc).toLocaleString(), "small"), actionCell);
     body.append(itemRow);
   }
   table.append(head, body);
@@ -235,7 +245,7 @@ function showDetails(word) {
   const latest = word.latestOccurrence || {};
   const translations = [...new Set((word.occurrences || []).map((occurrence) => occurrence.translation).filter(Boolean))].join(", ");
   addField("Translation", translations);
-  addField("Word language", word.sourceLanguage === "pl" ? "Polish" : "English");
+  addField("Word language", myMemoryLanguageName(word.sourceLanguage));
   if (word.occurrenceCount <= 1) {
     addField("Subtitle context", latest.context, true);
     addField("Video time", fmtTime(latest.videoTimeSeconds || 0));
@@ -316,7 +326,7 @@ function beginEdit(word, row) {
   wordInput.className = "edit-field";
   wordInput.maxLength = 100;
   wordInput.value = word.word;
-  wordInput.setAttribute("aria-label", "English word");
+  wordInput.setAttribute("aria-label", "Vocabulary term");
 
   const translationInput = document.createElement("input");
   translationInput.className = "edit-field";
@@ -386,7 +396,7 @@ async function load() {
     load();
     return;
   }
-  count.textContent = result.totalCount + (selectedLanguage === "pl" ? " Polish saved" : " English saved");
+  count.textContent = result.totalCount + " " + myMemoryLanguageName(selectedLanguage) + " saved";
   pageLabel.textContent = "Page " + page + " of " + totalPages;
   previousPage.disabled = page <= 1;
   nextPage.disabled = page >= totalPages;
@@ -418,6 +428,7 @@ async function load() {
     tr.append(cell(w.word, "word"), cell(translations), cell(w.occurrenceCount > 1 ? "" : latest.context || "", "context-cell"));
 
     const page = document.createElement("td");
+    page.className = "page-cell";
     const a = document.createElement("a");
     a.href = linkWithTime(latest.url || "", latest.videoTimeSeconds || 0);
     a.target = "_blank";
@@ -469,20 +480,13 @@ async function loadPageTitles() {
 }
 
 let timer;
-categoryButtons.forEach((button) => {
-  button.addEventListener("click", () => {
-    selectedLanguage = button.dataset.language;
+languageFilter.addEventListener("change", () => {
+    selectedLanguage = languageFilter.value;
     page = 1;
     pageTitleFilter.value = "";
-    categoryButtons.forEach((tab) => {
-      const active = tab === button;
-      tab.classList.toggle("active", active);
-      tab.setAttribute("aria-selected", String(active));
-    });
     loadPageTitles().then(load).catch((error) => {
       msg.textContent = error instanceof Error ? error.message : "Could not load page title filters.";
     });
-  });
 });
 const initialSearch = new URLSearchParams(location.search).get("search") ||
   new URLSearchParams(location.search).get("word");

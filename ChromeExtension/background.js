@@ -1,5 +1,5 @@
 // Network work happens here so that page CORS rules don't get in the way.
-importScripts("firebase-config.js");
+importScripts("firebase-config.js", "languages.js");
 const cache = new Map();
 let translateRequestQueue = Promise.resolve();
 
@@ -255,7 +255,7 @@ chrome.tabs.onUpdated.addListener((id, info) => {
 async function saveVocabularyTerm(msg, sender) {
   const word = String(msg.word || "").trim();
   if (!word || word.length > 100) throw new Error("Term must be 1–100 characters.");
-  const sourceLanguage = msg.sourceLanguage === "pl" ? "pl" : "en";
+  const sourceLanguage = isMyMemoryLanguage(msg.sourceLanguage) ? msg.sourceLanguage : "en";
   const { auth } = await firebaseToken();
   const id = vocabularyDocumentId(word, sourceLanguage);
   const existing = (await listVocabularyDocuments()).find((entry) => entry.id === id);
@@ -288,7 +288,7 @@ async function saveVocabularyTerm(msg, sender) {
 async function findVocabularyOccurrence(msg, sender) {
   const url = (sender.tab && sender.tab.url) || msg.pageUrl;
   try {
-    const id = vocabularyDocumentId(String(msg.word || ""), msg.sourceLanguage === "pl" ? "pl" : "en");
+    const id = vocabularyDocumentId(String(msg.word || ""), isMyMemoryLanguage(msg.sourceLanguage) ? msg.sourceLanguage : "en");
     const entry = (await listVocabularyDocuments()).find((item) => item.id === id);
     const currentTime = Number(msg.videoTimeSeconds);
     const normalizedUrl = new URL(url).href;
@@ -354,7 +354,7 @@ async function deleteVocabulary(id) {
 
 async function queryVocabulary(params) {
   const all = await listVocabularyDocuments();
-  const language = params.sourceLanguage === "pl" ? "pl" : "en";
+  const language = isMyMemoryLanguage(params.sourceLanguage) ? params.sourceLanguage : "en";
   const term = (params.search || "").toLocaleLowerCase();
   const pageTitle = (params.pageTitle || "").toLocaleLowerCase();
   const filtered = all.filter((entry) => entry.sourceLanguage === language &&
@@ -389,7 +389,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return;
   }
   let job;
-  if (msg.type === "translate") job = translate(msg.text, msg.source || "en", msg.target).then((result) => ({ result }));
+  if (msg.type === "translate") {
+    const source = isMyMemoryLanguage(msg.source) ? msg.source : "en";
+    const target = isMyMemoryLanguage(msg.target) ? msg.target : "uk";
+    job = translate(msg.text, source, target).then((result) => ({ result }));
+  }
   else if (msg.type === "wordInfo") job = getWordInfo(msg.word).then((info) => ({ info }));
   else if (msg.type === "firebaseSignIn") job = firebaseSignIn(msg.googleIdToken);
   else if (msg.type === "firebaseOAuthConfig") job = Promise.resolve({ googleClientId: FIREBASE_CONFIG.googleClientId, useEmulators: !!FIREBASE_CONFIG.useEmulators });

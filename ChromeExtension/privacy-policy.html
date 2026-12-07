@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Privacy policy for the GLang Chrome extension.">
+  <title>GLang Privacy Policy</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b1020;
+      --surface: #111827;
+      --border: rgba(148, 163, 184, .18);
+      --text: #f8fafc;
+      --muted: #cbd5e1;
+      --accent: #c4b5fd;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 48px 20px;
+      color: var(--text);
+      background: radial-gradient(circle at 20% 0, rgba(109, 76, 190, .18), transparent 34rem), var(--bg);
+      font: 16px/1.7 system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    main {
+      max-width: 800px;
+      margin: 0 auto;
+      padding: clamp(24px, 5vw, 48px);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      background: rgba(17, 24, 39, .92);
+      box-shadow: 0 24px 80px rgba(0, 0, 0, .24);
+    }
+    h1 { margin: 0; font-size: clamp(30px, 6vw, 42px); line-height: 1.15; letter-spacing: -.04em; }
+    h2 { margin: 34px 0 10px; font-size: 21px; line-height: 1.3; }
+    p, ul { margin: 12px 0; }
+    li + li { margin-top: 9px; }
+    .updated { margin: 10px 0 28px; color: var(--muted); font-size: 14px; }
+    a { color: var(--accent); text-underline-offset: 3px; }
+    strong { color: #fff; }
+    footer { margin-top: 36px; padding-top: 18px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; }
+    @media (max-width: 520px) { body { padding: 16px 10px; } main { border-radius: 12px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>GLang Privacy Policy</h1>
+      <p class="updated">Last updated: December 7, 2026</p>
+    </header>
+
+    <p>GLang is a Chrome extension for learning languages from video subtitles. This policy explains what information GLang processes, how it is used, and which service providers receive it.</p>
+
+    <h2>Information GLang processes</h2>
+    <ul>
+      <li><strong>Subtitle content:</strong> When GLang is enabled, it looks for subtitle tracks and subtitle files on the page so it can display them. When you request a translation, the subtitle text and selected source and target languages are sent to the MyMemory Translation API. If you load a subtitle file, its contents are processed for the same feature.</li>
+      <li><strong>Dictionary lookups:</strong> When you request information for an English word, that word is sent to DictionaryAPI.dev to retrieve available definitions and pronunciation data.</li>
+      <li><strong>Saved vocabulary:</strong> If you sign in and choose to save a word, GLang sends the word, language, translation, subtitle context, source page URL and title, video position, and save time to the GLang Firebase / Cloud Firestore project. The signed-in Firebase account identifier associates the record with your vocabulary.</li>
+      <li><strong>Sign-in information:</strong> When you choose Google sign-in, Google and Firebase Authentication process the sign-in flow. GLang receives your account email and authentication tokens needed to access your vocabulary. Tokens are held in Chrome session storage for the active browser session.</li>
+      <li><strong>Preferences:</strong> GLang stores selected settings with Chrome storage sync. If Chrome Sync is enabled, Chrome may synchronize those settings through your Chrome account.</li>
+    </ul>
+    <p>GLang does not send a browsing-history feed or general page contents to its operators. Source page details are stored with a vocabulary record only when you choose to save a word. Subtitle text is sent to MyMemory only when you request a translation. English words are sent to DictionaryAPI.dev when you request a dictionary lookup.</p>
+
+    <h2>How information is used and shared</h2>
+    <p>GLang shares information with service providers only to provide the feature you request:</p>
+    <ul>
+      <li><strong>MyMemory Translation API:</strong> subtitle text and source / target languages for translation.</li>
+      <li><strong>DictionaryAPI.dev:</strong> the requested English word for dictionary lookup.</li>
+      <li><strong>Google and Firebase Authentication:</strong> sign-in and account information for the optional account feature.</li>
+      <li><strong>Firebase Cloud Firestore:</strong> saved vocabulary and its examples and source details, associated with the signed-in account.</li>
+      <li><strong>Google Chrome Sync:</strong> extension preferences when Chrome Sync is enabled.</li>
+    </ul>
+    <p>GLang does not sell personal information or use it for advertising. Each provider processes requests under its own applicable terms and privacy policy.</p>
+
+    <h2>Storage, access, and deletion</h2>
+    <p>Saved vocabulary is stored in the GLang Firebase project and is intended to be accessible only to the signed-in account that saved it. You can view, edit, and delete vocabulary occurrences in the extension's Vocabulary page. Deleting the final occurrence also deletes its vocabulary entry.</p>
+    <p>Signing out clears the extension's active authentication session, but does not delete saved cloud vocabulary. The extension does not currently provide account-wide deletion. To request deletion of account data, contact the publisher using the contact details below.</p>
+    <p>Extension preferences are held in Chrome storage sync. Removing the extension or changing Chrome Sync settings manages those local or synchronized preferences through Chrome.</p>
+
+    <h2>Security</h2>
+    <p>GLang uses HTTPS for its production network requests and Firebase Authentication for account-scoped vocabulary access. The use of information received from Google APIs will adhere to the Chrome Web Store User Data Policy, including the Limited Use requirements.</p>
+
+    <h2>Contact</h2>
+    <p>For privacy questions or account-data deletion requests, contact: <a href="mailto:smjthebest@gmail.com">smjthebest@gmail.com</a>.</p>
+
+    <footer>
+      This policy applies to the GLang Chrome extension. Update this page whenever GLang's data practices change.
+    </footer>
+  </main>
+</body>
+</html>

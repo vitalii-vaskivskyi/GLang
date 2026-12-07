@@ -40,11 +40,11 @@
   const recentFail = new Map();
 
   chrome.storage.sync.get(DEFAULTS, (s) => {
-    if (!["en", "pl"].includes(s.source)) {
+    if (!isMyMemoryLanguage(s.source)) {
       s.source = "en";
       chrome.storage.sync.set({ source: "en" });
     }
-    if (s.target !== "uk") {
+    if (!isMyMemoryLanguage(s.target)) {
       s.target = "uk";
       chrome.storage.sync.set({ target: "uk" });
     }
@@ -286,8 +286,7 @@
     /\.(vtt|srt|ass|ssa|ttml|dfxp|webvtt)(\?|#|$)|[/_-](subtitles?|captions?|subs)[/_.?-]/i;
   const NOT_SUB_RE = /\.(png|jpe?g|gif|svg|webp|ico|woff2?|ttf|css|js|mp4|ts|m4s|mp3|aac)(\?|#|$)/i;
 
-  // Every subtitle file found on this page. The newest English one is used automatically,
-  // or the one picked in the popup.
+  // Every subtitle file found on this page. Prefer the selected source language when known.
   const candidates = new Map(); // id -> { id, url, label, cues, english }
   let pickedId = null;
   let manualIsPick = false;
@@ -329,7 +328,13 @@
       return;
     }
     let best = null;
-    for (const c of candidates.values()) if (c.english) best = c; // newest English wins
+    for (const c of candidates.values()) {
+      const sourceCode = settings.source.toLowerCase();
+      const sourceName = myMemoryLanguageName(settings.source).toLowerCase().split(" (")[0];
+      const candidateLabel = (c.label + " " + c.url).toLowerCase();
+      if (settings.source === "en" ? c.english : candidateLabel.includes(sourceCode) || candidateLabel.includes(sourceName)) best = c;
+    }
+    if (!best && settings.source !== "en") best = [...candidates.values()].at(-1) || null;
     if (best) {
       src.url = best.cues;
       activeId = best.id;
@@ -375,8 +380,6 @@
     if (media.length) {
       for (const line of media) {
         const a = attrsOf(line);
-        const lang = (a.LANGUAGE || "").toLowerCase();
-        if (lang && !lang.startsWith("en") && !/engl/i.test(a.NAME || "")) continue;
         if (!a.URI) continue;
         const u = new URL(a.URI, url).href;
         if (seenUrls.has(u)) continue;
@@ -420,8 +423,12 @@
   function looksEnglishTrack(t) {
     const lang = (t.language || "").toLowerCase();
     const label = (t.label || "").toLowerCase();
-    if (lang.startsWith("en") || /engl/.test(label)) return true;
-    return !lang && !label; // unknown: decide by content
+    const source = settings.source.toLowerCase();
+    if (lang === source || lang.startsWith(source + "-") || lang.startsWith(source + "_")) return true;
+    const sourceName = myMemoryLanguageName(settings.source).toLowerCase().split(" (")[0];
+    if (sourceName && label.includes(sourceName)) return true;
+    if (!lang && !label) return settings.source === "en"; // unknown tracks remain a safe English fallback
+    return false;
   }
 
   function cuesFromTextTrack(t) {
@@ -456,7 +463,7 @@
       }
       if (!cues.length) continue;
       const trusted = (t.language || "").toLowerCase().startsWith("en") || /engl/i.test(t.label || "");
-      if (trusted || isEnglish(cues)) {
+      if (trusted || (settings.source === "en" && isEnglish(cues))) {
         chosen = { t, cues };
         break;
       }
@@ -797,7 +804,7 @@
       const parts = [...new Set((info?.meanings || []).map((m) => m.partOfSpeech).filter(Boolean))].slice(0, 4);
       if (!parts.length) {
         const languageTag = document.createElement("span");
-        languageTag.textContent = "English";
+        languageTag.textContent = myMemoryLanguageName(settings.source);
         tags.append(languageTag);
       } else {
         parts.forEach((part) => {
@@ -829,11 +836,17 @@
     const loadWordInfo = () => {
       if (infoLoaded) return Promise.resolve();
       if (infoPromise) return infoPromise;
+      if (settings.source !== "en") {
+        infoLoaded = true;
+        meta.textContent = myMemoryLanguageName(settings.source);
+        renderInfo();
+        return Promise.resolve();
+      }
       meta.textContent = "Loading…";
       infoPromise = bg({ type: "wordInfo", word }).then((response) => {
         if (tipBox.dataset.word !== word) return;
         info = response.ok ? response.info : null;
-        meta.textContent = info?.pronunciation || "English";
+        meta.textContent = info?.pronunciation || myMemoryLanguageName(settings.source);
         renderInfo();
         infoLoaded = true;
       }).finally(() => {
