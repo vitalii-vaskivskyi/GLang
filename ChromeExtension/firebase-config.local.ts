@@ -1,5 +1,5 @@
 // Shared by the local Chrome extension build and MobileApp's Firebase emulator mode.
-const FIREBASE_CONFIG = Object.freeze({
+var FIREBASE_CONFIG: Readonly<FirebaseConfig> = Object.freeze({
   projectId: "demo-glang-local",
   apiKey: "fake-api-key",
   googleClientId: "363289805256-6fsfsj6qqe6ejcr9nsb2j22aopoq9u6d.apps.googleusercontent.com",

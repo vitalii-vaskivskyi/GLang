@@ -1,3 +1,21 @@
+interface SubtitleCue {
+  start: number;
+  end: number;
+  text: string;
+}
+
+interface SubtitleCandidate {
+  id: string;
+  url: string;
+  label: string;
+  cues: SubtitleCue[];
+  english: boolean;
+}
+
+interface YoutubeCaptions {
+  events?: { tStartMs?: number; dDurationMs?: number; segs?: { utf8?: string; tOffsetMs?: number }[] }[];
+}
+
 (() => {
   if (window.__glangLoaded) return;
   window.__glangLoaded = true;
@@ -12,32 +30,32 @@
     showTranslation: true,
   };
   let settings = { ...DEFAULTS };
-  const log = (...a) => console.debug("[GLang]", ...a);
+  const log = (...a: unknown[]) => console.debug("[GLang]", ...a);
 
   /* ---------------- state ---------------- */
 
-  let overlay, enEl, trEl, tip;
-  let primary = null; // the main <video> of this frame
+  let overlay: HTMLDivElement, enEl: HTMLDivElement, trEl: HTMLDivElement, tip: HTMLDivElement;
+  let primary: HTMLVideoElement | null = null; // the main <video> of this frame
   let pausedByUs = false;
   let shownKey = "";
   let noticeUntil = 0;
   let lastTranslationFailureAt = 0;
 
   // Subtitle sources, in priority order: manual file > YouTube > <track>/TextTrack > intercepted file
-  const src = { manual: null, yt: null, track: null, url: null };
-  let activeCues = null;
+  const src: Record<"manual" | "yt" | "track" | "url", SubtitleCue[] | null> = { manual: null, yt: null, track: null, url: null };
+  let activeCues: SubtitleCue[] | null = null;
   let lastPreloadIndex = -1;
 
-  const seenUrls = new Set();
-  let ytLoadedKey = null;
-  let ytLoadingKey = null;
-  const ytFailed = new Set();
-  let ccTriedForVideo = null;
-  const trackSigs = new WeakMap();
+  const seenUrls = new Set<string>();
+  let ytLoadedKey: string | null = null;
+  let ytLoadingKey: string | null = null;
+  const ytFailed = new Set<string>();
+  let ccTriedForVideo: string | null = null;
+  const trackSigs = new WeakMap<TextTrack, { len: number; cues: SubtitleCue[] }>();
 
-  const trByText = new Map();
-  const inflight = new Map();
-  const recentFail = new Map();
+  const trByText = new Map<string, string>();
+  const inflight = new Map<string, Promise<string>>();
+  const recentFail = new Map<string, number>();
 
   chrome.storage.sync.get(DEFAULTS, (s) => {
     if (!isMyMemoryLanguage(s.source)) {
@@ -52,7 +70,7 @@
     applySettings();
   });
   chrome.storage.onChanged.addListener((changes) => {
-    for (const k in changes) settings[k] = changes[k].newValue;
+    for (const k in changes) Object.assign(settings, { [k]: changes[k].newValue });
     applySettings();
     shownKey = "";
     if ("source" in changes || "target" in changes) {
@@ -66,8 +84,8 @@
 
   /* ---------------- messaging / translation ---------------- */
 
-  function bg(msg) {
-    return new Promise((resolve) => {
+  function bg<K extends keyof BackgroundMessages>(msg: { type: K } & BackgroundRequest<K>) {
+    return new Promise<BackgroundReply<K>>((resolve) => {
       try {
         chrome.runtime.sendMessage(msg, (resp) => {
           void chrome.runtime.lastError;
@@ -79,9 +97,11 @@
     });
   }
 
-  function translateText(text) {
-    if (trByText.has(text)) return Promise.resolve(trByText.get(text));
-    if (inflight.has(text)) return inflight.get(text);
+  function translateText(text: string): Promise<string> {
+    const cached = trByText.get(text);
+    if (cached !== undefined) return Promise.resolve(cached);
+    const pending = inflight.get(text);
+    if (pending) return pending;
     if ((recentFail.get(text) || 0) > Date.now() - 5000) return Promise.resolve("");
     const p = bg({ type: "translate", text, source: settings.source, target: settings.target }).then((r) => {
       inflight.delete(text);
@@ -89,7 +109,7 @@
         trByText.set(text, r.result);
         return r.result;
       }
-      reportTranslationFailure(r.error);
+      reportTranslationFailure(r.ok ? undefined : r.error);
       recentFail.set(text, Date.now());
       return "";
     });
@@ -100,7 +120,7 @@
   // Keep only the current subtitle and three upcoming lines warm in the cache.
   const PRELOAD_AHEAD = 3;
 
-  function preloadWindow(from) {
+  function preloadWindow(from: number) {
     const cues = activeCues;
     if (!settings.showTranslation || !cues || !cues.length || from < 0 || from === lastPreloadIndex) return;
     lastPreloadIndex = from;
@@ -124,7 +144,7 @@
 
   /* ---------------- subtitle parsing ---------------- */
 
-  function cleanText(t) {
+  function cleanText(t: string) {
     return t
       .replace(/<[^>]+>/g, "")
       .replace(/\{\\[^}]*\}/g, "")
@@ -136,7 +156,7 @@
       .trim();
   }
 
-  function finishCues(out) {
+  function finishCues(out: SubtitleCue[]) {
     out.sort((a, b) => a.start - b.start);
     for (let i = 0; i < out.length; i++) {
       if (out[i].end <= out[i].start) out[i].end = out[i].start + 2000;
@@ -146,12 +166,12 @@
   }
 
   // SRT and WebVTT
-  function parseTimed(text) {
+  function parseTimed(text: string) {
     text = text.replace(/^\uFEFF/, "").replace(/\r/g, "");
     const timeRe =
       /(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})\s*-->\s*(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})/;
-    const toMs = (h, m, s, f) => ((+h || 0) * 3600 + +m * 60 + +s) * 1000 + Number(f.padEnd(3, "0"));
-    const out = [];
+    const toMs = (h: string, m: string, s: string, f: string) => ((+h || 0) * 3600 + +m * 60 + +s) * 1000 + Number(f.padEnd(3, "0"));
+    const out: SubtitleCue[] = [];
     for (const block of text.split(/\n{2,}/)) {
       const lines = block.split("\n");
       const i = lines.findIndex((l) => l.includes("-->"));
@@ -166,12 +186,12 @@
   }
 
   // ASS / SSA
-  function parseAss(text) {
-    const toMs = (t) => {
+  function parseAss(text: string) {
+    const toMs = (t: string) => {
       const m = t.trim().match(/(\d+):(\d{2}):(\d{2})[.](\d{1,3})/);
       return m ? ((+m[1]) * 3600 + +m[2] * 60 + +m[3]) * 1000 + Number(m[4].padEnd(3, "0")) : 0;
     };
-    const out = [];
+    const out: SubtitleCue[] = [];
     for (const line of text.replace(/\r/g, "").split("\n")) {
       if (!line.startsWith("Dialogue:")) continue;
       const parts = line.slice(9).split(",");
@@ -183,20 +203,20 @@
   }
 
   // TTML / DFXP
-  function parseTtml(text) {
-    const toMs = (v) => {
+  function parseTtml(text: string) {
+    const toMs = (v: string | null) => {
       if (!v) return NaN;
       let m = v.match(/^(\d+):(\d{2}):(\d{2}(?:[.,]\d+)?)/);
       if (m) return ((+m[1]) * 3600 + +m[2] * 60 + parseFloat(m[3].replace(",", "."))) * 1000;
       m = v.match(/^([\d.]+)(ms|s|m|h)$/);
-      if (m) return parseFloat(m[1]) * { ms: 1, s: 1000, m: 60000, h: 3600000 }[m[2]];
+      if (m) return parseFloat(m[1]) * { ms: 1, s: 1000, m: 60000, h: 3600000 }[m[2] as "ms" | "s" | "m" | "h"];
       return NaN;
     };
-    const attr = (tag, name) => {
+    const attr = (tag: string, name: string) => {
       const m = tag.match(new RegExp("\\b" + name + '="([^"]*)"'));
       return m ? m[1] : null;
     };
-    const out = [];
+    const out: SubtitleCue[] = [];
     const re = /<p\b([^>]*)>([\s\S]*?)<\/p>/g;
     let m;
     while ((m = re.exec(text))) {
@@ -210,7 +230,7 @@
   }
 
   // Works out the format from the content itself, not from the file name
-  function parseSubs(text) {
+  function parseSubs(text: string) {
     if (!text) return [];
     const head = text.slice(0, 4000);
     if (/\[Script Info\]|^Dialogue:/m.test(head)) return parseAss(text);
@@ -220,9 +240,9 @@
   }
 
   // YouTube json3 -> phrases. Auto-generated captions are a stream of words: group them.
-  function parseJson3(json, isAsr) {
-    const out = [];
-    const words = [];
+  function parseJson3(json: YoutubeCaptions, isAsr: boolean) {
+    const out: SubtitleCue[] = [];
+    const words: { t: number; text: string }[] = [];
     for (const ev of json.events || []) {
       if (!ev.segs) continue;
       const start = ev.tStartMs || 0;
@@ -241,7 +261,7 @@
       }
     }
     if (isAsr) {
-      let cur = null;
+      let cur: { start: number; last: number; text: string } | null = null;
       const flush = () => {
         if (cur) out.push({ start: cur.start, end: cur.last + 1800, text: cur.text });
         cur = null;
@@ -267,7 +287,7 @@
       " "
     )
   );
-  function isEnglish(cues) {
+  function isEnglish(cues: SubtitleCue[]) {
     const step = Math.max(1, Math.floor(cues.length / 80));
     let total = 0,
       hits = 0;
@@ -287,12 +307,12 @@
   const NOT_SUB_RE = /\.(png|jpe?g|gif|svg|webp|ico|woff2?|ttf|css|js|mp4|ts|m4s|mp3|aac)(\?|#|$)/i;
 
   // Every subtitle file found on this page. Prefer the selected source language when known.
-  const candidates = new Map(); // id -> { id, url, label, cues, english }
-  let pickedId = null;
+  const candidates = new Map<string, SubtitleCandidate>();
+  let pickedId: string | null = null;
   let manualIsPick = false;
-  let activeId = null;
+  let activeId: string | null = null;
 
-  function shortName(url) {
+  function shortName(url: string) {
     try {
       const last = decodeURIComponent(new URL(url).pathname.split("/").filter(Boolean).pop() || "");
       return (last || new URL(url).hostname).slice(0, 40);
@@ -303,20 +323,18 @@
 
   function report() {
     try {
-      chrome.runtime.sendMessage(
-        {
-          type: "subsReport",
-          list: [...candidates.values()].map((c) => ({
-            id: c.id,
-            label: c.label,
-            count: c.cues.length,
-            english: c.english,
-          })),
-          pickedId,
-          activeId,
-        },
-        () => void chrome.runtime.lastError
-      );
+      const message: SubtitleReport & { type: "subsReport" } = {
+        type: "subsReport",
+        list: [...candidates.values()].map((c) => ({
+          id: c.id,
+          label: c.label,
+          count: c.cues.length,
+          english: c.english,
+        })),
+        pickedId,
+        activeId,
+      };
+      chrome.runtime.sendMessage(message, () => void chrome.runtime.lastError);
     } catch (e) {}
   }
 
@@ -341,16 +359,17 @@
     }
   }
 
-  function addCandidate(url, cues, label) {
+  function addCandidate(url: string, cues: SubtitleCue[], label?: string) {
     const id = url || "text-" + candidates.size;
     if (candidates.has(id) || cues.length < 8) return;
-    candidates.set(id, { id, url, label: label || shortName(url), cues, english: isEnglish(cues) });
-    log("subtitle file found:", cues.length, "phrases,", candidates.get(id).english ? "English" : "other language", url);
+    const english = isEnglish(cues);
+    candidates.set(id, { id, url, label: label || shortName(url), cues, english });
+    log("subtitle file found:", cues.length, "phrases,", english ? "English" : "other language", url);
     reselect();
     report();
   }
 
-  function applyPick(id) {
+  function applyPick(id: string | null) {
     pickedId = id;
     const c = id && candidates.get(id);
     if (c) {
@@ -367,14 +386,14 @@
     report();
   }
 
-  const attrsOf = (line) => {
-    const out = {};
+  const attrsOf = (line: string) => {
+    const out: Record<string, string | undefined> = {};
     for (const m of line.matchAll(/([A-Z0-9-]+)=("[^"]*"|[^,]*)/g)) out[m[1]] = m[2].replace(/^"|"$/g, "");
     return out;
   };
 
   // HLS: master playlist with subtitle renditions, or a subtitle media playlist of .vtt segments
-  async function handleHls(url, text, label) {
+  async function handleHls(url: string, text: string, label?: string) {
     const lines = text.split(/\r?\n/);
     const media = lines.filter((l) => l.startsWith("#EXT-X-MEDIA") && /TYPE=SUBTITLES/.test(l));
     if (media.length) {
@@ -392,7 +411,7 @@
     if (!lines.some((l) => l.startsWith("#EXTINF"))) return;
     const segs = lines.filter((l) => l && !l.startsWith("#")).map((l) => new URL(l, url).href);
     if (!segs.length || !segs.some((s) => /\.(vtt|webvtt|srt)(\?|#|$)/i.test(s))) return; // not subtitles
-    const all = [];
+    const all: SubtitleCue[] = [];
     let next = 0;
     const work = async () => {
       while (next < Math.min(segs.length, 600)) {
@@ -406,13 +425,13 @@
   }
 
   // Content of a subtitle-like response (from the page itself or fetched by us)
-  async function handleText(url, text, label) {
+  async function handleText(url: string, text: string, label?: string) {
     if (!text) return;
     if (/^\uFEFF?#EXTM3U/.test(text.slice(0, 20))) return handleHls(url, text, label);
     addCandidate(url, parseSubs(text), label);
   }
 
-  async function handleSubUrl(url) {
+  async function handleSubUrl(url: string) {
     if (!url || seenUrls.has(url) || seenUrls.size > 80 || NOT_SUB_RE.test(url)) return;
     seenUrls.add(url);
     const r = await bg({ type: "fetchText", url });
@@ -420,7 +439,7 @@
     await handleText(url, r.text);
   }
 
-  function looksEnglishTrack(t) {
+  function looksEnglishTrack(t: { label: string; language?: string }) {
     const lang = (t.language || "").toLowerCase();
     const label = (t.label || "").toLowerCase();
     const source = settings.source.toLowerCase();
@@ -431,10 +450,10 @@
     return false;
   }
 
-  function cuesFromTextTrack(t) {
-    const out = [];
+  function cuesFromTextTrack(t: TextTrack) {
+    const out: SubtitleCue[] = [];
     for (const c of Array.from(t.cues || [])) {
-      if (typeof c.text !== "string") continue;
+      if (!("text" in c) || typeof c.text !== "string") continue;
       const text = cleanText(c.text);
       if (text) out.push({ start: c.startTime * 1000, end: c.endTime * 1000, text });
     }
@@ -442,9 +461,9 @@
   }
 
   // <track> elements / TextTrack API (video.js, hls.js, plain HTML5, ...)
-  function scanTextTracks(v) {
+  function scanTextTracks(v: HTMLVideoElement) {
     // Tracks whose cues the page doesn't expose (cross-origin): fetch the file ourselves.
-    for (const el of v.querySelectorAll("track[src]")) {
+    for (const el of v.querySelectorAll<HTMLTrackElement>("track[src]")) {
       if ((el.kind === "subtitles" || el.kind === "captions") && looksEnglishTrack(el)) handleSubUrl(el.src);
     }
 
@@ -476,7 +495,7 @@
     }
   }
 
-  function loadManual(text, name) {
+  function loadManual(text: string, name: string) {
     const parsed = parseSubs(text);
     if (!parsed.length) return notice("Could not read subtitles from " + name);
     src.manual = parsed;
@@ -490,7 +509,7 @@
     return new URLSearchParams(location.search).get("v");
   }
 
-  function handleTimedtextUrl(url) {
+  function handleTimedtextUrl(url: string) {
     let u;
     try {
       u = new URL(url, location.href);
@@ -509,7 +528,7 @@
 
     const asJson3 = new URL(u.href);
     asJson3.searchParams.set("fmt", "json3");
-    const attempt = (href) =>
+    const attempt = (href: string) =>
       fetch(href, { credentials: "same-origin" })
         .then((r) => r.text())
         .then((t) => {
@@ -551,7 +570,7 @@
 
   window.addEventListener("message", (e) => {
     if (e.source !== window || !e.data || e.data.source !== "glang") return;
-    const d = e.data;
+    const d: PageSubtitleMessage = e.data;
     if (d.kind === "yt") {
       if (IS_YT) handleTimedtextUrl(d.url);
     } else if (d.kind === "subtext") {
@@ -560,7 +579,7 @@
     } else if (d.kind === "sub") handleSubUrl(d.url);
   });
 
-  chrome.runtime.onMessage.addListener((msg) => {
+  chrome.runtime.onMessage.addListener((msg: FrameMessage | null) => {
     if (!msg) return;
     if (msg.type === "loadSubs" && primary) loadManual(msg.text, msg.name || "subtitles");
     else if (msg.type === "pickSub") applyPick(msg.id || null);
@@ -588,7 +607,7 @@
 
   /* ---------------- overlay ---------------- */
 
-  let tipBox, leaveTimer = null, suppressWordHover = false;
+  let tipBox: HTMLDivElement, leaveTimer: number | undefined, suppressWordHover = false;
 
   function buildOverlay() {
     overlay = document.createElement("div");
@@ -666,7 +685,7 @@
   function highlightSelectedWords() {
     if (!enEl) return;
     const phrase = selectedSubtitlePhrase();
-    const range = phrase && window.getSelection().getRangeAt(0);
+    const range = phrase && window.getSelection()?.getRangeAt(0);
     enEl.querySelectorAll(".glang-word").forEach((span) => {
       span.classList.toggle("glang-word-selected", !!(range && range.intersectsNode(span)));
     });
@@ -687,7 +706,7 @@
     trEl.style.display = settings.showTranslation ? "" : "none";
   }
 
-  function placeOverlay(v) {
+  function placeOverlay(v: HTMLVideoElement) {
     const fs = document.fullscreenElement;
     const host = fs && fs !== v && fs.tagName !== "VIDEO" ? fs : document.documentElement;
     if (overlay.parentNode !== host) host.appendChild(overlay);
@@ -697,7 +716,7 @@
     overlay.style.bottom = window.innerHeight - r.bottom + r.height * 0.1 + "px";
   }
 
-  function renderEnglish(text) {
+  function renderEnglish(text: string) {
     if (tip) tip.style.display = "none";
     enEl.textContent = "";
     text.split(/(\s+)/).forEach((part) => {
@@ -716,7 +735,7 @@
     });
   }
 
-  async function showWordTip(span, raw, phrase = false) {
+  async function showWordTip(span: Pick<Element, "getBoundingClientRect">, raw: string, phrase = false) {
     const word = raw.replace(/^[^\p{L}\p{N}']+|[^\p{L}\p{N}']+$/gu, "");
     if (!word) return;
 
@@ -795,9 +814,9 @@
     tip.style.display = "block";
     positionTip(span);
 
-    let info = null;
+    let info: WordInfo | null = null;
     let infoLoaded = false;
-    let infoPromise = null;
+    let infoPromise: Promise<void> | null = null;
 
     const renderInfo = () => {
       tags.textContent = "";
@@ -947,7 +966,7 @@
     });
   }
 
-  function positionTip(span) {
+  function positionTip(span: Pick<Element, "getBoundingClientRect">) {
     const o = overlay.getBoundingClientRect();
     const r = span.getBoundingClientRect();
     tip.style.left = r.left - o.left + r.width / 2 + "px";
@@ -959,7 +978,7 @@
     if (trEl) trEl.textContent = "";
   }
 
-  function notice(text) {
+  function notice(text: string) {
     if (!overlay) return;
     noticeUntil = Date.now() + 3000;
     shownKey = "";
@@ -967,7 +986,7 @@
     trEl.textContent = "";
   }
 
-  function reportTranslationFailure(error) {
+  function reportTranslationFailure(error?: string) {
     const now = Date.now();
     if (now - lastTranslationFailureAt < 5000) return;
     lastTranslationFailureAt = now;
@@ -990,14 +1009,14 @@
 
   function liveCaptionText() {
     return Array.from(document.querySelectorAll(LIVE_SELECTORS))
-      .map((s) => s.textContent.trim())
+      .map((s) => s.textContent?.trim())
       .filter(Boolean)
       .join(" ")
       .replace(/\s+/g, " ")
       .trim();
   }
 
-  function findCue(cues, ms) {
+  function findCue(cues: SubtitleCue[], ms: number) {
     let lo = 0,
       hi = cues.length - 1,
       ans = -1;
@@ -1023,16 +1042,16 @@
     placeOverlay(primary);
     if (pausedByUs || Date.now() < noticeUntil) return;
 
-    let idx = -1;
-    if (activeCues) idx = findCue(activeCues, primary.currentTime * 1000);
+    const nowMs = primary.currentTime * 1000;
+    const idx = activeCues ? findCue(activeCues, nowMs) : -1;
     if (activeCues) {
-      const nextIdx = idx >= 0 ? idx : activeCues.findIndex((cue) => cue.start > primary.currentTime * 1000);
+      const nextIdx = idx >= 0 ? idx : activeCues.findIndex((cue) => cue.start > nowMs);
       if (nextIdx >= 0) preloadWindow(nextIdx);
     }
     const live = idx < 0 ? liveCaptionText() : "";
     root.classList.toggle("glang-hide-native", !!activeCues || IS_YT || !!live);
 
-    if (idx >= 0) {
+    if (activeCues && idx >= 0) {
       const text = activeCues[idx].text;
       const key = "c:" + idx + ":" + text;
       if (key !== shownKey) {
@@ -1084,7 +1103,7 @@
   function ensureYouTubeCaptionsOn() {
     const id = currentVideoId();
     if (!id || ccTriedForVideo === id) return;
-    const btn = document.querySelector(".ytp-subtitles-button");
+    const btn = document.querySelector<HTMLElement>(".ytp-subtitles-button");
     if (!btn || btn.style.display === "none") return;
     ccTriedForVideo = id;
     if (btn.getAttribute("aria-pressed") === "false") btn.click();

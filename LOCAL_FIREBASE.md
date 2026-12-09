@@ -35,6 +35,7 @@ git-ignored `.firebase-emulator-data` folder and imports them on the next run.
 
 ## Build and load the local extension
 
+Install the extension's build dependencies from the repository root with `npm ci --prefix ChromeExtension`.
 In a second PowerShell window, from the repository root, run:
 
 ```bat
@@ -44,7 +45,8 @@ ChromeExtension\build-local.cmd
 In Chrome, open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and
 select `ChromeExtension/local-build`. This build has an emulator-only configuration and a local
 email/password test-account form. The production extension and `glang.zip` keep their normal Firebase
-configuration. Both builds read their Firebase settings from the repository root.
+configuration. Each build compiles its Firebase configuration from the corresponding TypeScript
+file in `ChromeExtension`.
 
 To regenerate the production package, run `ChromeExtension\build-prod.cmd` from the repository root.
 It writes `ChromeExtension\glang.zip` and excludes the local emulator config and build.

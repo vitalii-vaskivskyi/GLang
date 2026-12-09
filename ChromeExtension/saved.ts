@@ -1,37 +1,37 @@
-const rows = document.getElementById("rows");
-const msg = document.getElementById("msg");
-const count = document.getElementById("count");
-const search = document.getElementById("search");
-const pageTitleFilter = document.getElementById("pageTitleFilter");
-const detailsDialog = document.getElementById("detailsDialog");
-const detailsContent = document.getElementById("detailsContent");
-const languageFilter = document.getElementById("languageFilter");
-const previousPage = document.getElementById("previousPage");
-const nextPage = document.getElementById("nextPage");
-const pageLabel = document.getElementById("pageLabel");
+const rows = document.getElementById("rows")!;
+const msg = document.getElementById("msg")!;
+const count = document.getElementById("count")!;
+const search = document.querySelector<HTMLInputElement>("input#search")!;
+const pageTitleFilter = document.querySelector<HTMLSelectElement>("select#pageTitleFilter")!;
+const detailsDialog = document.querySelector<HTMLDialogElement>("dialog#detailsDialog")!;
+const detailsContent = document.getElementById("detailsContent")!;
+const languageFilter = document.querySelector<HTMLSelectElement>("select#languageFilter")!;
+const previousPage = document.querySelector<HTMLButtonElement>("button#previousPage")!;
+const nextPage = document.querySelector<HTMLButtonElement>("button#nextPage")!;
+const pageLabel = document.getElementById("pageLabel")!;
 let selectedLanguage = "en";
 let page = 1;
 let totalPages = 1;
-let currentUser = null;
-const authPanel = document.getElementById("authPanel");
-const libraryContent = document.getElementById("libraryContent");
-const accountEmail = document.getElementById("accountEmail");
-const authMsg = document.getElementById("authMsg");
-const signInButton = document.getElementById("signIn");
-const signOutButton = document.getElementById("signOut");
-const localAuthForm = document.getElementById("localAuthForm");
-const localEmail = document.getElementById("localEmail");
-const localPassword = document.getElementById("localPassword");
-const localSignInButton = document.getElementById("localSignIn");
-const localCreateButton = document.getElementById("localCreateAccount");
+let currentUser: FirebaseUser | null = null;
+const authPanel = document.getElementById("authPanel")!;
+const libraryContent = document.getElementById("libraryContent")!;
+const accountEmail = document.getElementById("accountEmail")!;
+const authMsg = document.getElementById("authMsg")!;
+const signInButton = document.querySelector<HTMLButtonElement>("button#signIn")!;
+const signOutButton = document.querySelector<HTMLButtonElement>("button#signOut")!;
+const localAuthForm = document.getElementById("localAuthForm")!;
+const localEmail = document.querySelector<HTMLInputElement>("input#localEmail")!;
+const localPassword = document.querySelector<HTMLInputElement>("input#localPassword")!;
+const localSignInButton = document.querySelector<HTMLButtonElement>("button#localSignIn")!;
+const localCreateButton = document.querySelector<HTMLButtonElement>("button#localCreateAccount")!;
 let useFirebaseEmulators = false;
 const requestedLanguage = new URLSearchParams(location.search).get("sourceLanguage");
 if (isMyMemoryLanguage(requestedLanguage)) selectedLanguage = requestedLanguage;
 populateMyMemoryLanguageSelect(languageFilter, selectedLanguage);
 selectedLanguage = languageFilter.value;
 
-function bg(message) {
-  return new Promise((resolve, reject) => chrome.runtime.sendMessage(message, (response) => {
+function bg<K extends keyof BackgroundMessages>(message: { type: K } & BackgroundRequest<K>) {
+  return new Promise<BackgroundSuccess<K>>((resolve, reject) => chrome.runtime.sendMessage(message, (response) => {
     const transportError = chrome.runtime.lastError;
     if (transportError) return reject(new Error(transportError.message));
     if (!response?.ok) return reject(new Error(response?.error || "Firebase request failed."));
@@ -39,7 +39,7 @@ function bg(message) {
   }));
 }
 
-function fmtTime(sec) {
+function fmtTime(sec: number) {
   sec = Math.floor(sec);
   const h = Math.floor(sec / 3600),
     m = Math.floor((sec % 3600) / 60),
@@ -50,7 +50,7 @@ function fmtTime(sec) {
 }
 
 // YouTube links can jump to the moment; for other sites the time is just shown next to the link
-function linkWithTime(url, sec) {
+function linkWithTime(url: string, sec: number) {
   try {
     const u = new URL(url);
     if (/(^|\.)youtube\.com$/.test(u.hostname)) u.searchParams.set("t", Math.floor(sec) + "s");
@@ -60,14 +60,14 @@ function linkWithTime(url, sec) {
   }
 }
 
-function cell(text, cls) {
+function cell(text: string, cls?: string) {
   const td = document.createElement("td");
   if (cls) td.className = cls;
   td.textContent = text;
   return td;
 }
 
-function makeButton(label, className, onClick) {
+function makeButton(label: string, className: string, onClick: (event: MouseEvent) => void) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = className;
@@ -90,7 +90,7 @@ const iconPaths = {
   save: ["m5 12 4 4L19 6"],
 };
 
-function renderIcon(button, name) {
+function renderIcon(button: HTMLButtonElement, name: keyof typeof iconPaths) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   for (const [key, value] of Object.entries({ viewBox: "0 0 24 24", width: "17", height: "17", fill: "none", stroke: "currentColor", "stroke-width": "1.8", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg.setAttribute(key, value);
   for (const d of iconPaths[name] || []) {
@@ -101,7 +101,7 @@ function renderIcon(button, name) {
   button.replaceChildren(svg);
 }
 
-function makeIconButton(icon, label, className, onClick) {
+function makeIconButton(icon: keyof typeof iconPaths, label: string, className: string, onClick: (event: MouseEvent) => void) {
   const button = makeButton("", `icon-button ${className || ""}`, onClick);
   button.title = label;
   button.setAttribute("aria-label", label);
@@ -109,7 +109,7 @@ function makeIconButton(icon, label, className, onClick) {
   return button;
 }
 
-function toggleOccurrences(word, row) {
+function toggleOccurrences(word: VocabularyListItem, row: HTMLTableRowElement) {
   const existing = row.nextElementSibling;
   if (existing?.classList.contains("occurrence-row")) {
     existing.remove();
@@ -136,7 +136,7 @@ function toggleOccurrences(word, row) {
     const sourceCell = document.createElement("td");
     sourceCell.className = "page-cell";
     const source = document.createElement(occurrence.url ? "a" : "span");
-    if (occurrence.url) {
+    if (source instanceof HTMLAnchorElement) {
       source.href = linkWithTime(occurrence.url, occurrence.videoTimeSeconds);
       source.target = "_blank";
       source.rel = "noreferrer";
@@ -183,7 +183,7 @@ function toggleOccurrences(word, row) {
       actions.replaceChildren(saveButton, cancelButton);
     });
     const removeButton = makeIconButton("delete", "Remove occurrence", "delete-btn", async (event) => {
-      const button = event.currentTarget;
+      const button = event.currentTarget as HTMLButtonElement;
       button.disabled = true;
       msg.textContent = "";
       try {
@@ -205,7 +205,7 @@ function toggleOccurrences(word, row) {
   row.after(detailRow);
 }
 
-function showDetails(word) {
+function showDetails(word: VocabularyListItem) {
   detailsContent.textContent = "";
 
   const heading = document.createElement("div");
@@ -222,7 +222,7 @@ function showDetails(word) {
 
   const grid = document.createElement("div");
   grid.className = "detail-grid";
-  const addField = (label, value, wide = false, link = false) => {
+  const addField = (label: string, value: string | undefined, wide = false, link = false) => {
     const field = document.createElement("div");
     field.className = "detail-field" + (wide ? " wide" : "");
     const fieldLabel = document.createElement("span");
@@ -244,16 +244,16 @@ function showDetails(word) {
     grid.append(field);
   };
 
-  const latest = word.latestOccurrence || {};
+  const latest = word.latestOccurrence;
   const translations = [...new Set((word.occurrences || []).map((occurrence) => occurrence.translation).filter(Boolean))].join(", ");
   addField("Translation", translations);
   addField("Word language", myMemoryLanguageName(word.sourceLanguage));
   if (word.occurrenceCount <= 1) {
-    addField("Subtitle context", latest.context, true);
-    addField("Video time", fmtTime(latest.videoTimeSeconds || 0));
-    addField("Source page", latest.pageTitle || "", true);
+    addField("Subtitle context", latest?.context, true);
+    addField("Video time", fmtTime(latest?.videoTimeSeconds || 0));
+    addField("Source page", latest?.pageTitle || "", true);
   }
-  if (word.occurrenceCount <= 1) addField("Source URL", latest.url, true, true);
+  if (word.occurrenceCount <= 1) addField("Source URL", latest?.url, true, true);
   if (word.occurrenceCount > 1) addField("Occurrences", String(word.occurrenceCount), true);
   const list = document.createElement("section");
   list.className = "detail-grid";
@@ -264,7 +264,7 @@ function showDetails(word) {
       const item = document.createElement("div");
       item.className = "detail-field wide";
       const source = document.createElement(occurrence.url ? "a" : "span");
-      if (occurrence.url) {
+      if (source instanceof HTMLAnchorElement) {
         source.href = linkWithTime(occurrence.url, occurrence.videoTimeSeconds);
         source.target = "_blank";
         source.rel = "noreferrer";
@@ -322,7 +322,7 @@ function showDetails(word) {
   detailsDialog.showModal();
 }
 
-function beginEdit(word, row) {
+function beginEdit(word: VocabularyListItem, row: HTMLTableRowElement) {
   const wordCell = row.cells[1];
   const translationCell = row.cells[2];
   const contextCell = row.cells[3];
@@ -408,11 +408,11 @@ async function load() {
   rows.textContent = "";
   for (const w of list) {
     const tr = document.createElement("tr");
-    const latest = w.latestOccurrence || {};
+    const latest = w.latestOccurrence;
     const occurrenceCell = document.createElement("td");
     if (w.occurrenceCount > 1) {
       const occurrenceButton = makeIconButton("down", "Show occurrences", "details-btn occurrence-toggle", async (event) => {
-        const button = event.currentTarget;
+        const button = event.currentTarget as HTMLButtonElement;
         button.disabled = true;
         try {
           await toggleOccurrences(w, tr);
@@ -430,20 +430,20 @@ async function load() {
     }
     tr.append(occurrenceCell);
     const translations = [...new Set((w.occurrences || []).map((occurrence) => occurrence.translation).filter(Boolean))].join(", ");
-    tr.append(cell(w.word, "word"), cell(translations), cell(w.occurrenceCount > 1 ? "" : latest.context || "", "context-cell"));
+    tr.append(cell(w.word, "word"), cell(translations), cell(w.occurrenceCount > 1 ? "" : latest?.context || "", "context-cell"));
 
     const page = document.createElement("td");
     page.className = "page-cell";
     const a = document.createElement("a");
-    if (latest.url) {
-      a.href = linkWithTime(latest.url, latest.videoTimeSeconds || 0);
+    if (latest?.url) {
+      a.href = linkWithTime(latest.url, latest?.videoTimeSeconds || 0);
       a.target = "_blank";
       a.rel = "noreferrer";
     }
-    a.textContent = w.occurrenceCount > 1 ? "" : latest.pageTitle || (latest.url || "").replace(/^https?:\/\//, "");
-    a.title = latest.url || "";
+    a.textContent = w.occurrenceCount > 1 ? "" : latest?.pageTitle || (latest?.url || "").replace(/^https?:\/\//, "");
+    a.title = latest?.url || "";
     page.append(a);
-    tr.append(page, cell(w.occurrenceCount > 1 ? "" : fmtTime(latest.videoTimeSeconds || 0), "small"), cell(new Date(w.lastSavedAtUtc).toLocaleString(), "small"));
+    tr.append(page, cell(w.occurrenceCount > 1 ? "" : fmtTime(latest?.videoTimeSeconds || 0), "small"), cell(new Date(w.lastSavedAtUtc).toLocaleString(), "small"));
 
     const actionsCell = document.createElement("td");
     const actions = document.createElement("div");
@@ -452,7 +452,7 @@ async function load() {
       makeIconButton("view", "View details", "details-btn", () => showDetails(w)),
       makeIconButton("edit", "Edit word", "edit-btn", () => beginEdit(w, tr)),
       makeIconButton("delete", "Delete vocabulary entry", "delete-btn", async (event) => {
-        const button = event.currentTarget;
+        const button = event.currentTarget as HTMLButtonElement;
         button.disabled = true;
         try {
           await bg({ type: "deleteVocabulary", id: w.id });
@@ -486,7 +486,7 @@ async function loadPageTitles() {
   pageTitleFilter.value = titles.includes(previousSelection) ? previousSelection : "";
 }
 
-let timer;
+let timer: number | undefined;
 languageFilter.addEventListener("change", () => {
     selectedLanguage = languageFilter.value;
     page = 1;
@@ -546,13 +546,12 @@ signInButton.addEventListener("click", async () => {
     const nonce = btoa(String.fromCharCode(...nonceBytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
     const params = new URLSearchParams({ client_id: config.googleClientId, response_type: "id_token", redirect_uri: redirectUri, scope: "openid email profile", nonce, prompt: "select_account" });
     const resultUrl = await chrome.identity.launchWebAuthFlow({ url: "https://accounts.google.com/o/oauth2/v2/auth?" + params, interactive: true });
-    const fragment = new URLSearchParams(new URL(resultUrl).hash.slice(1));
+    const fragment = new URLSearchParams(new URL(resultUrl!).hash.slice(1));
     const googleIdToken = fragment.get("id_token");
     if (!googleIdToken) throw new Error(fragment.get("error_description") || fragment.get("error") || "Google sign-in did not return an ID token.");
     const tokenPayload = JSON.parse(atob(googleIdToken.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
     if (tokenPayload.nonce !== nonce || tokenPayload.aud !== config.googleClientId || tokenPayload.exp * 1000 <= Date.now()) throw new Error("Google sign-in response could not be verified.");
-    const { user } = await bg({ type: "firebaseSignIn", googleIdToken });
-    currentUser = user;
+    await bg({ type: "firebaseSignIn", googleIdToken });
     await showAccount();
   } catch (error) {
     authMsg.textContent = error instanceof Error ? error.message : "Google sign-in failed.";
@@ -560,7 +559,7 @@ signInButton.addEventListener("click", async () => {
     signInButton.disabled = false;
   }
 });
-async function localSignIn(createAccount) {
+async function localSignIn(createAccount: boolean) {
   if (!localEmail.value.trim() || !localPassword.value) {
     authMsg.textContent = "Enter a test email and password (at least 6 characters).";
     return;

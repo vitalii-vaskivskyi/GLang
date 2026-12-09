@@ -2,15 +2,21 @@
 setlocal
 
 set "SOURCE=%~dp0."
+set "COMPILED=%~dp0dist"
 set "OUTPUT=%~dp0glang.zip"
-set "TEMP=%~dp0glang-prod.tmp.zip"
+set "STAGED_ZIP=%COMPILED%\glang.zip"
 
-if exist "%TEMP%" del /q "%TEMP%"
+if not exist "%~dp0node_modules\.bin\tsc.cmd" (
+  echo Install the extension build dependencies with npm ci --prefix ChromeExtension from the repository root.
+  exit /b 1
+)
+call npm.cmd --prefix "%SOURCE%" run build
+if errorlevel 1 exit /b 1
 
-tar -a -c -f "%TEMP%" -C "%SOURCE%" icons background.js content.css content.js FIREBASE.md firebase-config.js inject.js manifest.json popup.html popup.js saved.html saved.js -C "%~dp0.." firestore.rules languages.js
+tar -a -c -f "%STAGED_ZIP%" -C "%SOURCE%" icons content.css FIREBASE.md manifest.json popup.html saved.html -C "%COMPILED%" background.js content.js firebase-config.js inject.js popup.js saved.js -C "%~dp0.." firestore.rules languages.js
 if errorlevel 1 goto :failed
 
-move /Y "%TEMP%" "%OUTPUT%" >nul
+move /Y "%STAGED_ZIP%" "%OUTPUT%" >nul
 if errorlevel 1 goto :failed
 
 echo Production package created: %OUTPUT%
@@ -18,5 +24,4 @@ exit /b 0
 
 :failed
 echo Production package build failed.
-if exist "%TEMP%" del /q "%TEMP%"
 exit /b 1

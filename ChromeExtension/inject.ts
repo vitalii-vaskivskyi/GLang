@@ -5,22 +5,22 @@
   const SUB_URL = /\.(vtt|srt|ass|ssa|ttml|dfxp|webvtt)(\?|#|$)/i;
   const TEXTISH = /text|json|octet|vtt|srt|subrip|xml|ttml|dfxp|mpegurl|plain|^$/i;
   const MAX = 3e6;
-  const seen = new Set();
+  const seen = new Set<string>();
 
-  const post = (data) => {
+  const post = (data: PageSubtitleMessage) => {
     try {
       window.postMessage({ source: "glang", ...data }, "*");
     } catch (e) {}
   };
 
-  const looksLikeSubtitles = (head, whole) =>
+  const looksLikeSubtitles = (head: string, whole: string) =>
     /^\uFEFF?WEBVTT/.test(head) ||
     /\d{1,2}:\d{2}[.,]\d{2,3}\s*-->\s*\d{1,2}:\d{2}[.,]\d{2,3}/.test(head) ||
     /\[Script Info\]|^Dialogue:/m.test(head) ||
     (/<tt[\s>]/.test(head) && /begin=/.test(head)) ||
     (/^#EXTM3U/.test(head) && /TYPE=SUBTITLES|\.(vtt|webvtt|srt)/i.test(whole));
 
-  const check = (url, text) => {
+  const check = (url: string, text: string) => {
     try {
       if (typeof text !== "string" || !text || text.length > MAX) return;
       if (!looksLikeSubtitles(text.slice(0, 4000), text)) return;
@@ -28,7 +28,7 @@
     } catch (e) {}
   };
 
-  const absolute = (u) => {
+  const absolute = (u: string) => {
     try {
       return new URL(u, location.href).href;
     } catch (e) {
@@ -36,7 +36,7 @@
     }
   };
 
-  const notifyUrl = (url) => {
+  const notifyUrl = (url: string) => {
     const abs = absolute(url);
     if (!abs) return;
     if (abs.includes("/api/timedtext")) post({ kind: "yt", url: abs });
@@ -45,9 +45,9 @@
 
   const origFetch = window.fetch;
   if (origFetch) {
-    window.fetch = function (...args) {
+    window.fetch = function (this: Window, ...args: Parameters<typeof fetch>) {
       const r = args[0];
-      notifyUrl(typeof r === "string" ? r : r && r.url);
+      notifyUrl(typeof r === "string" ? r : (r as Request)?.url);
       const p = origFetch.apply(this, args);
       p.then((res) => {
         const ct = res.headers.get("content-type") || "";
@@ -61,7 +61,7 @@
   }
 
   const origOpen = XMLHttpRequest.prototype.open;
-  XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+  XMLHttpRequest.prototype.open = function (method: string, url: string | URL, ...rest: [] | [async: boolean, username?: string | null, password?: string | null]) {
     notifyUrl(String(url));
     this.addEventListener("load", () => {
       try {
@@ -77,6 +77,6 @@
         }
       } catch (e) {}
     });
-    return origOpen.call(this, method, url, ...rest);
+    return Reflect.apply(origOpen, this, [method, url, ...rest]);
   };
 })();

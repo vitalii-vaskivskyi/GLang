@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleDetection": "legacy",
+    "types": ["chrome"],
+    "strict": true,
+    "alwaysStrict": false,
+    "ignoreDeprecations": "6.0",
+    "noEmitOnError": true,
+    "rootDir": ".",
+    "outDir": "dist"
+  },
+  "include": ["*.ts"]
+}

@@ -1,7 +1,36 @@
 // Network work happens here so that page CORS rules don't get in the way.
 importScripts("firebase-config.js", "languages.js");
-const cache = new Map();
-let translateRequestQueue = Promise.resolve();
+
+interface FirebaseSignInData {
+  idToken: string;
+  refreshToken: string;
+  localId: string;
+  email?: string;
+  expiresIn?: string;
+}
+
+interface FirebaseSession extends FirebaseUser {
+  idToken: string;
+  refreshToken: string;
+  expiresAt: number;
+}
+
+interface FirestoreDocument {
+  fields?: { data?: { stringValue?: string } };
+}
+
+interface DictionaryEntry {
+  phonetic?: string;
+  phonetics?: { text?: string; audio?: string }[];
+  meanings?: {
+    partOfSpeech?: string;
+    synonyms?: string[];
+    definitions?: { definition?: string; synonyms?: string[] }[];
+  }[];
+}
+
+const cache = new Map<string, string>();
+let translateRequestQueue: Promise<unknown> = Promise.resolve();
 
 const FIREBASE_AUTH_KEY = "firebaseAuth";
 
@@ -12,22 +41,22 @@ async function firebaseConfig() {
   return FIREBASE_CONFIG;
 }
 
-function identityToolkitUrl(config, method) {
+function identityToolkitUrl(config: FirebaseConfig, method: string) {
   const origin = config.useEmulators ? config.authEmulatorUrl + "/identitytoolkit.googleapis.com" : "https://identitytoolkit.googleapis.com";
   return origin + "/v1/" + method + "?key=" + encodeURIComponent(config.apiKey);
 }
 
-function secureTokenUrl(config) {
+function secureTokenUrl(config: FirebaseConfig) {
   const origin = config.useEmulators ? config.authEmulatorUrl + "/securetoken.googleapis.com" : "https://securetoken.googleapis.com";
   return origin + "/v1/token?key=" + encodeURIComponent(config.apiKey);
 }
 
-function saveFirebaseSession(data) {
+function saveFirebaseSession(data: FirebaseSignInData) {
   const auth = { idToken: data.idToken, refreshToken: data.refreshToken, uid: data.localId, email: data.email, expiresAt: Date.now() + Number(data.expiresIn || 3600) * 1000 };
   return chrome.storage.session.set({ [FIREBASE_AUTH_KEY]: auth }).then(() => ({ uid: auth.uid, email: auth.email }));
 }
 
-async function firebaseSignIn(googleIdToken) {
+async function firebaseSignIn(googleIdToken: string) {
   const config = await firebaseConfig();
   if (!config.googleClientId) throw new Error("Firebase Google sign-in is not configured.");
   if (!googleIdToken) throw new Error("Google sign-in did not return an ID token.");
@@ -47,7 +76,7 @@ async function firebaseSignIn(googleIdToken) {
   return saveFirebaseSession(data);
 }
 
-async function firebaseLocalSignIn(email, password, createAccount) {
+async function firebaseLocalSignIn(email: string, password: string, createAccount: boolean) {
   const config = await firebaseConfig();
   if (!config.useEmulators) throw new Error("Local sign-in is available only in the emulator build.");
   const method = createAccount ? "accounts:signUp" : "accounts:signInWithPassword";
@@ -64,7 +93,7 @@ async function firebaseLocalSignIn(email, password, createAccount) {
 async function firebaseToken(forceRefresh = false) {
   const config = await firebaseConfig();
   const stored = await chrome.storage.session.get(FIREBASE_AUTH_KEY);
-  let auth = stored[FIREBASE_AUTH_KEY];
+  let auth = stored[FIREBASE_AUTH_KEY] as FirebaseSession | undefined;
   if (!auth) throw new Error(config.useEmulators ? "Sign in with a local test account to access your vocabulary." : "Sign in with Google to access your vocabulary.");
   if (forceRefresh || auth.expiresAt < Date.now() + 60000) {
     const response = await fetch(secureTokenUrl(config), {
@@ -83,7 +112,7 @@ async function firebaseToken(forceRefresh = false) {
   return { config, auth };
 }
 
-async function firestoreRequest(path, options = {}) {
+async function firestoreRequest(path: string, options: RequestInit = {}) {
   const { config, auth } = await firebaseToken();
   const firestoreBaseUrl = config.useEmulators ? config.firestoreEmulatorUrl + "/v1" : "https://firestore.googleapis.com/v1";
   const url = firestoreBaseUrl + "/projects/" + encodeURIComponent(config.projectId) + "/databases/(default)/documents/" + path;
@@ -95,13 +124,13 @@ async function firestoreRequest(path, options = {}) {
   return response;
 }
 
-function entryFromDocument(doc) {
+function entryFromDocument(doc: FirestoreDocument): VocabularyEntry | null {
   try { return JSON.parse(doc.fields?.data?.stringValue || "{}"); } catch { return null; }
 }
 
 async function listVocabularyDocuments() {
   const { auth } = await firebaseToken();
-  const docs = [];
+  const docs: FirestoreDocument[] = [];
   let pageToken = "";
   do {
     const query = new URLSearchParams({ pageSize: "1000" });
@@ -112,21 +141,21 @@ async function listVocabularyDocuments() {
     docs.push(...(data.documents || []));
     pageToken = data.nextPageToken || "";
   } while (pageToken);
-  return docs.map(entryFromDocument).filter(Boolean);
+  return docs.map(entryFromDocument).filter((entry) => entry !== null);
 }
 
-function encodeFirestoreData(value) {
+function encodeFirestoreData(value: VocabularyEntry) {
   return { fields: { data: { stringValue: JSON.stringify(value) } } };
 }
 
-function vocabularyDocumentId(word, language) {
+function vocabularyDocumentId(word: string, language: string) {
   const bytes = new TextEncoder().encode(language + ":" + word.trim().toLowerCase());
   let binary = "";
   bytes.forEach((value) => binary += String.fromCharCode(value));
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-async function writeVocabulary(entry) {
+async function writeVocabulary(entry: VocabularyEntry) {
   const { auth } = await firebaseToken();
   const collectionPath = `users/${encodeURIComponent(auth.uid)}/vocabulary`;
   const path = `${collectionPath}/${encodeURIComponent(entry.id)}`;
@@ -144,11 +173,11 @@ async function writeVocabulary(entry) {
   }
 }
 
-function translationCacheKey(source, target, text) {
+function translationCacheKey(source: string, target: string, text: string) {
   return source + "|" + target + "|" + text;
 }
 
-async function requestMyMemoryTranslation(text, source, target) {
+async function requestMyMemoryTranslation(text: string, source: string, target: string) {
   const startedAt = performance.now();
   const params = new URLSearchParams({ q: text, langpair: source + "|" + target });
   try {
@@ -174,41 +203,43 @@ async function requestMyMemoryTranslation(text, source, target) {
     console.warn("[GLang] MyMemory translation failed", {
       original: text,
       durationMs: Math.round(performance.now() - startedAt),
-      error: error && error.message ? error.message : String(error),
+      error: error instanceof Error ? error.message : String(error),
     });
     throw error;
   }
 }
 
-function requestTranslation(text, source, target) {
+function requestTranslation(text: string, source: string, target: string) {
   const request = translateRequestQueue.then(() => requestMyMemoryTranslation(text, source, target));
   translateRequestQueue = request.catch(() => {});
   return request;
 }
 
-function remember(key, value) {
-  if (cache.size > 6000) cache.delete(cache.keys().next().value);
+function remember(key: string, value: string) {
+  if (cache.size > 6000) cache.delete(cache.keys().next().value!);
   cache.set(key, value);
 }
 
-async function translate(text, source, target) {
+async function translate(text: string, source: string, target: string) {
   const key = translationCacheKey(source, target, text);
-  if (cache.has(key)) return cache.get(key);
+  const cached = cache.get(key);
+  if (cached !== undefined) return cached;
   const result = await requestTranslation(text, source, target);
   remember(key, result);
   return result;
 }
 
-const wordInfoCache = new Map();
+const wordInfoCache = new Map<string, WordInfo>();
 
-async function getWordInfo(word) {
+async function getWordInfo(word: string): Promise<WordInfo> {
   const key = word.toLowerCase();
-  if (wordInfoCache.has(key)) return wordInfoCache.get(key);
+  const cached = wordInfoCache.get(key);
+  if (cached !== undefined) return cached;
   try {
     const res = await fetch("https://api.dictionaryapi.dev/api/v2/entries/en/" + encodeURIComponent(key));
     if (!res.ok) throw new Error("Dictionary lookup unavailable");
     const data = await res.json();
-    const entry = Array.isArray(data) ? data[0] : null;
+    const entry: DictionaryEntry | null = Array.isArray(data) ? data[0] : null;
     if (!entry) throw new Error("No dictionary entry");
 
     const meanings = (entry.meanings || []).slice(0, 3).map((meaning) => ({
@@ -223,7 +254,7 @@ async function getWordInfo(word) {
       "";
     const audio = (entry.phonetics || []).find((item) => item.audio)?.audio || "";
     const info = { pronunciation, audio, meanings };
-    if (wordInfoCache.size >= 600) wordInfoCache.delete(wordInfoCache.keys().next().value);
+    if (wordInfoCache.size >= 600) wordInfoCache.delete(wordInfoCache.keys().next().value!);
     wordInfoCache.set(key, info);
     return info;
   } catch (e) {
@@ -233,7 +264,7 @@ async function getWordInfo(word) {
   }
 }
 
-async function fetchText(url) {
+async function fetchText(url: string) {
   const res = await fetch(url, { credentials: "omit" });
   if (!res.ok) throw new Error("HTTP " + res.status);
   const buf = await res.arrayBuffer();
@@ -242,7 +273,7 @@ async function fetchText(url) {
 }
 
 // Subtitle files found per tab/frame, so the popup can list them
-async function clearTab(tabId) {
+async function clearTab(tabId: number) {
   const all = await chrome.storage.session.get(null);
   const keys = Object.keys(all).filter((k) => k.startsWith("subs:" + tabId + ":"));
   if (keys.length) await chrome.storage.session.remove(keys);
@@ -252,7 +283,7 @@ chrome.tabs.onUpdated.addListener((id, info) => {
   if (info.status === "loading") clearTab(id);
 });
 
-async function saveVocabularyTerm(msg, sender) {
+async function saveVocabularyTerm(msg: BackgroundRequest<"saveVocabularyTerm">, sender: chrome.runtime.MessageSender) {
   const word = String(msg.word || "").trim();
   if (!word || word.length > 100) throw new Error("Term must be 1–100 characters.");
   const sourceLanguage = isMyMemoryLanguage(msg.sourceLanguage) ? msg.sourceLanguage : "en";
@@ -278,14 +309,14 @@ async function saveVocabularyTerm(msg, sender) {
     videoTimeSeconds: currentTime,
     savedAtUtc: new Date().toISOString(),
   };
-  const entry = existing || { id, userId: auth.uid, word, sourceLanguage, occurrences: [] };
+  const entry: VocabularyEntry = existing || { id, userId: auth.uid, word, sourceLanguage, occurrences: [], lastSavedAtUtc: occurrence.savedAtUtc };
   entry.occurrences = [occurrence, ...(entry.occurrences || [])];
   entry.lastSavedAtUtc = occurrence.savedAtUtc;
   await writeVocabulary(entry);
   return { alreadySaved: false, id, occurrenceId: occurrence.id };
 }
 
-async function findVocabularyOccurrence(msg, sender) {
+async function findVocabularyOccurrence(msg: BackgroundRequest<"findVocabularyOccurrence">, sender: chrome.runtime.MessageSender): Promise<VocabularyMatch> {
   const url = (sender.tab && sender.tab.url) || msg.pageUrl;
   try {
     const id = vocabularyDocumentId(String(msg.word || ""), isMyMemoryLanguage(msg.sourceLanguage) ? msg.sourceLanguage : "en");
@@ -295,11 +326,11 @@ async function findVocabularyOccurrence(msg, sender) {
     const occurrence = (entry?.occurrences || []).find((item) => item.url === normalizedUrl && Number.isFinite(currentTime) && Math.abs(item.videoTimeSeconds - Math.max(0, currentTime)) < 1);
     return { alreadySaved: !!occurrence, id: entry?.id || null, occurrenceId: occurrence?.id || null };
   } catch (e) {
-    return { alreadySaved: false, id: null, occurrenceId: null, error: e.message };
+    return { alreadySaved: false, id: null, occurrenceId: null, error: e instanceof Error ? e.message : undefined };
   }
 }
 
-async function updateVocabularyEntry(id, update) {
+async function updateVocabularyEntry(id: string, update: BackgroundRequest<"updateVocabulary">["update"]) {
   const entry = (await listVocabularyDocuments()).find((item) => item.id === id);
   if (!entry) throw new Error("Vocabulary entry not found.");
   if (typeof update.word === "string") {
@@ -322,7 +353,7 @@ async function updateVocabularyEntry(id, update) {
   return entry;
 }
 
-async function updateOccurrence(id, occurrenceId, update) {
+async function updateOccurrence(id: string, occurrenceId: string, update: OccurrenceUpdate) {
   const entry = (await listVocabularyDocuments()).find((item) => item.id === id);
   const occurrence = entry?.occurrences?.find((item) => item.id === occurrenceId);
   if (!entry || !occurrence) throw new Error("Occurrence not found.");
@@ -332,17 +363,17 @@ async function updateOccurrence(id, occurrenceId, update) {
   return occurrence;
 }
 
-async function deleteOccurrence(id, occurrenceId) {
+async function deleteOccurrence(id: string | null, occurrenceId: string) {
   const entry = (await listVocabularyDocuments()).find((item) => item.id === id);
   if (!entry) return { removed: false };
   entry.occurrences = entry.occurrences.filter((item) => item.id !== occurrenceId);
-  if (!entry.occurrences.length) return deleteVocabulary(id);
+  if (!entry.occurrences.length) return deleteVocabulary(entry.id);
   entry.lastSavedAtUtc = entry.occurrences[0].savedAtUtc;
   await writeVocabulary(entry);
   return { removed: true };
 }
 
-async function deleteVocabulary(id) {
+async function deleteVocabulary(id: string) {
   const { auth } = await firebaseToken();
   const response = await firestoreRequest(`users/${encodeURIComponent(auth.uid)}/vocabulary/${encodeURIComponent(id)}`, { method: "DELETE" });
   if (!response.ok && response.status !== 404) {
@@ -352,7 +383,7 @@ async function deleteVocabulary(id) {
   return { removed: response.status !== 404 };
 }
 
-async function queryVocabulary(params) {
+async function queryVocabulary(params: VocabularyQuery): Promise<VocabularyPage> {
   const all = await listVocabularyDocuments();
   const language = isMyMemoryLanguage(params.sourceLanguage) ? params.sourceLanguage : "en";
   const term = (params.search || "").toLocaleLowerCase();
@@ -360,31 +391,34 @@ async function queryVocabulary(params) {
   const filtered = all.filter((entry) => entry.sourceLanguage === language &&
     (!term || entry.word.toLocaleLowerCase().includes(term) || entry.occurrences.some((item) => (item.translation || "").toLocaleLowerCase().includes(term))) &&
     (!pageTitle || entry.occurrences.some((item) => (item.pageTitle || "").toLocaleLowerCase() === pageTitle)));
-  filtered.forEach((entry) => {
+  const items = filtered.map((entry): VocabularyListItem => {
     entry.occurrences.sort((a, b) => Date.parse(b.savedAtUtc) - Date.parse(a.savedAtUtc));
-    entry.occurrenceCount = entry.occurrences.length;
-    entry.latestOccurrence = entry.occurrences[0] || null;
-    entry.lastSavedAtUtc = entry.latestOccurrence?.savedAtUtc || entry.lastSavedAtUtc;
+    const latestOccurrence = entry.occurrences[0] || null;
+    return {
+      ...entry,
+      occurrenceCount: entry.occurrences.length,
+      latestOccurrence,
+      lastSavedAtUtc: latestOccurrence?.savedAtUtc || entry.lastSavedAtUtc,
+    };
   });
-  filtered.sort((a, b) => Date.parse(b.lastSavedAtUtc) - Date.parse(a.lastSavedAtUtc));
+  items.sort((a, b) => Date.parse(b.lastSavedAtUtc) - Date.parse(a.lastSavedAtUtc));
   const pageSize = Math.min(100, Math.max(1, Number(params.pageSize) || 50));
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(totalPages, Math.max(1, Number(params.page) || 1));
-  return { items: filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize), page: currentPage, pageSize, totalCount: filtered.length, totalPages };
+  return { items: items.slice((currentPage - 1) * pageSize, currentPage * pageSize), page: currentPage, pageSize, totalCount: filtered.length, totalPages };
 }
 
-chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((msg: BackgroundRequest | (SubtitleReport & { type: "subsReport" }) | null, sender, sendResponse) => {
   if (!msg) return;
   if (msg.type === "subsReport") {
     if (sender.tab) {
-      chrome.storage.session.set({
-        ["subs:" + sender.tab.id + ":" + sender.frameId]: {
-          frameId: sender.frameId,
-          list: msg.list,
-          pickedId: msg.pickedId,
-          activeId: msg.activeId,
-        },
-      });
+      const report: FrameSubtitles = {
+        frameId: sender.frameId,
+        list: msg.list,
+        pickedId: msg.pickedId,
+        activeId: msg.activeId,
+      };
+      chrome.storage.session.set({ ["subs:" + sender.tab.id + ":" + sender.frameId]: report });
     }
     return;
   }
@@ -399,7 +433,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   else if (msg.type === "firebaseOAuthConfig") job = Promise.resolve({ googleClientId: FIREBASE_CONFIG.googleClientId, useEmulators: !!FIREBASE_CONFIG.useEmulators });
   else if (msg.type === "firebaseLocalSignIn") job = firebaseLocalSignIn(msg.email, msg.password, !!msg.createAccount);
   else if (msg.type === "firebaseSignOut") job = chrome.storage.session.remove(FIREBASE_AUTH_KEY).then(() => ({ signedOut: true }));
-  else if (msg.type === "firebaseSession") job = chrome.storage.session.get(FIREBASE_AUTH_KEY).then((data) => ({ user: data[FIREBASE_AUTH_KEY] ? { uid: data[FIREBASE_AUTH_KEY].uid, email: data[FIREBASE_AUTH_KEY].email } : null }));
+  else if (msg.type === "firebaseSession") job = chrome.storage.session.get(FIREBASE_AUTH_KEY).then((data) => {
+    const auth = data[FIREBASE_AUTH_KEY] as FirebaseSession | undefined;
+    return { user: auth ? { uid: auth.uid, email: auth.email } : null };
+  });
   else if (msg.type === "listVocabulary") job = queryVocabulary(msg.params || {});
   else if (msg.type === "listVocabularyPageTitles") job = listVocabularyDocuments().then((items) => ({ items: [...new Set(items.filter((entry) => entry.sourceLanguage === msg.sourceLanguage).flatMap((entry) => entry.occurrences.map((item) => item.pageTitle).filter(Boolean)))].sort((a, b) => a.localeCompare(b)) }));
   else if (msg.type === "updateVocabulary") job = updateVocabularyEntry(msg.id, msg.update).then((entry) => ({ entry }));
