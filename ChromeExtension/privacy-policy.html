@@ -83,11 +83,11 @@
     <ul>
       <li><strong>Subtitle translations:</strong> GLang detects subtitle tracks and files on the page to display them. When you request a translation, subtitle text and the selected languages are sent to MyMemory. If you load a subtitle file, its contents are processed for this feature too.</li>
       <li><strong>Word lookups:</strong> When you request a lookup, the selected English word is sent to DictionaryAPI.dev for available definitions and pronunciation.</li>
-      <li><strong>Personal vocabulary:</strong> When you choose to save a word while signed in, GLang saves the word, language, translation, subtitle example, source page title and URL, video position, and save time to Firebase Cloud Firestore. The signed-in Firebase account identifier associates the entry with your vocabulary.</li>
+      <li><strong>Personal vocabulary:</strong> When you choose to save a term while signed in, GLang saves the term, language, translation, subtitle example, source page title and URL, video position, and save time to Firebase Cloud Firestore. The signed-in Firebase account identifier associates the entry with your vocabulary.</li>
       <li><strong>Sign-in information:</strong> When you choose Google sign-in, Google and Firebase Authentication process the sign-in flow. GLang receives your account email and authentication tokens needed to access your vocabulary. Tokens are held in Chrome session storage for the active browser session.</li>
       <li><strong>Preferences:</strong> GLang stores selected settings with Chrome storage sync. If Chrome Sync is enabled, Chrome may synchronize those settings through your Chrome account.</li>
     </ul>
-    <p>GLang does not send a browsing-history feed or general page contents to its operators. It reads subtitle data to provide the overlay. Subtitle text is sent to MyMemory only when you request a translation, and dictionary lookups send the selected English word to DictionaryAPI.dev. Vocabulary and source details are saved to Firebase only when you choose to save a word while signed in.</p>
+    <p>GLang does not send a browsing-history feed or general page contents to its operators. It reads subtitle data to provide the overlay. Subtitle text is sent to MyMemory only when you request a translation, and dictionary lookups send the selected English word to DictionaryAPI.dev. Vocabulary and source details are saved to Firebase only when you choose to save a term while signed in.</p>
 
     <h2>How information is used and shared</h2>
     <p>GLang shares information with service providers only to provide the feature you request:</p>
@@ -101,7 +101,7 @@
     <p>GLang does not sell personal information or use it for advertising. Each provider processes requests under its own applicable terms and privacy policy.</p>
 
     <h2>Storage, access, and deletion</h2>
-    <p>Saved vocabulary is stored in the GLang Firebase project and is intended to be accessible only to the signed-in account that saved it. You can view, edit, and delete vocabulary occurrences in the extension's Vocabulary page. Deleting the final occurrence also deletes its vocabulary entry.</p>
+    <p>Saved vocabulary is stored in the GLang Firebase project and is intended to be accessible only to the signed-in account that saved it. You can view, edit, and delete vocabulary examples in the extension's Vocabulary page. Deleting the final example also deletes its vocabulary entry.</p>
     <p>Signing out clears the extension's active authentication session, but does not delete saved cloud vocabulary. The extension does not currently provide account-wide deletion. To request deletion of account data, contact the publisher using the contact details below.</p>
     <p>Extension preferences are held in Chrome storage sync. Removing the extension or changing Chrome Sync settings manages those local or synchronized preferences through Chrome.</p>
 

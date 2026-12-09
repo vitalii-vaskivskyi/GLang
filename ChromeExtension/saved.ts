@@ -3,15 +3,22 @@ const msg = document.getElementById("msg")!;
 const count = document.getElementById("count")!;
 const search = document.querySelector<HTMLInputElement>("input#search")!;
 const pageTitleFilter = document.querySelector<HTMLSelectElement>("select#pageTitleFilter")!;
+const pageTitleAction = new Option();
 const detailsDialog = document.querySelector<HTMLDialogElement>("dialog#detailsDialog")!;
 const detailsContent = document.getElementById("detailsContent")!;
 const languageFilter = document.querySelector<HTMLSelectElement>("select#languageFilter")!;
+const sortOrder = document.querySelector<HTMLSelectElement>("select#sortOrder")!;
 const previousPage = document.querySelector<HTMLButtonElement>("button#previousPage")!;
 const nextPage = document.querySelector<HTMLButtonElement>("button#nextPage")!;
 const pageLabel = document.getElementById("pageLabel")!;
 let selectedLanguage = "en";
+let selectedPageTitle = "";
+let pageTitlesCursor: VocabularyCursor | null = null;
+let pageTitlesVersion = 0;
 let page = 1;
-let totalPages = 1;
+let pageCursors: (VocabularyCursor | null)[] = [null];
+let nextCursor: VocabularyCursor | null = null;
+let loadVersion = 0;
 let currentUser: FirebaseUser | null = null;
 const authPanel = document.getElementById("authPanel")!;
 const libraryContent = document.getElementById("libraryContent")!;
@@ -72,8 +79,8 @@ function makeButton(label: string, className: string, onClick: (event: MouseEven
   button.type = "button";
   button.className = className;
   button.textContent = label;
-  if (className.includes("occurrence-toggle")) {
-    button.title = "Show occurrences";
+  if (className.includes("example-toggle")) {
+    button.title = "Show examples";
     button.setAttribute("aria-label", button.title);
   }
   button.addEventListener("click", onClick);
@@ -109,19 +116,19 @@ function makeIconButton(icon: keyof typeof iconPaths, label: string, className: 
   return button;
 }
 
-function toggleOccurrences(word: VocabularyListItem, row: HTMLTableRowElement) {
+function toggleVocabularyExamples(entry: VocabularyListItem, row: HTMLTableRowElement) {
   const existing = row.nextElementSibling;
-  if (existing?.classList.contains("occurrence-row")) {
+  if (existing?.classList.contains("example-row")) {
     existing.remove();
     return;
   }
-  const occurrences = word.occurrences || [];
+  const examples = entry.examples || [];
   const detailRow = document.createElement("tr");
-  detailRow.className = "occurrence-row";
+  detailRow.className = "example-row";
   const detailCell = document.createElement("td");
   detailCell.colSpan = 8;
   const table = document.createElement("table");
-  table.className = "occurrence-table";
+  table.className = "example-table";
   const head = document.createElement("thead");
   const headRow = document.createElement("tr");
   for (const label of ["Translation", "Subtitle context", "Page", "Time", "Saved", "Actions"]) {
@@ -131,72 +138,76 @@ function toggleOccurrences(word: VocabularyListItem, row: HTMLTableRowElement) {
   }
   head.append(headRow);
   const body = document.createElement("tbody");
-  for (const occurrence of occurrences) {
+  for (const example of examples) {
     const itemRow = document.createElement("tr");
     const sourceCell = document.createElement("td");
     sourceCell.className = "page-cell";
-    const source = document.createElement(occurrence.url ? "a" : "span");
+    const source = document.createElement(example.url ? "a" : "span");
     if (source instanceof HTMLAnchorElement) {
-      source.href = linkWithTime(occurrence.url, occurrence.videoTimeSeconds);
+      source.href = linkWithTime(example.url, example.videoTimeSeconds);
       source.target = "_blank";
       source.rel = "noreferrer";
     }
-    source.textContent = occurrence.pageTitle || occurrence.url || "";
+    source.textContent = example.pageTitle || example.url || "";
     sourceCell.append(source);
-    const translationCell = cell(occurrence.translation || "");
-    const contextCell = cell(occurrence.context || "", "context-cell");
+    const translationCell = cell(example.translation || "");
+    const contextCell = cell(example.context || "", "context-cell");
     const actionCell = document.createElement("td");
     const actions = document.createElement("div");
     actions.className = "action-buttons";
-    const editButton = makeIconButton("edit", "Edit occurrence", "edit-btn", () => {
+    const editButton = makeIconButton("edit", "Edit example", "edit-btn", () => {
       const translationInput = document.createElement("input");
       translationInput.className = "edit-field";
       translationInput.maxLength = 500;
-      translationInput.value = occurrence.translation || "";
+      translationInput.required = true;
+      translationInput.setAttribute("aria-label", "Translation");
+      translationInput.value = example.translation || "";
       const contextInput = document.createElement("textarea");
       contextInput.className = "edit-field";
       contextInput.maxLength = 1000;
-      contextInput.value = occurrence.context || "";
-      const saveButton = makeIconButton("save", "Save occurrence", "save-btn", async () => {
+      contextInput.value = example.context || "";
+      const saveButton = makeIconButton("save", "Save example", "save-btn", async () => {
+        translationInput.value = translationInput.value.trim();
+        if (!translationInput.reportValidity()) return;
         saveButton.disabled = true;
         try {
-          const { occurrence: updated } = await bg({ type: "updateOccurrence", id: word.id, occurrenceId: occurrence.id, update: { translation: translationInput.value, context: contextInput.value } });
-          Object.assign(occurrence, updated);
-          word.occurrences = word.occurrences.map((entry) => entry.id === updated.id ? updated : entry);
-          word.latestOccurrence = word.occurrences[0] || null;
-          translationCell.textContent = occurrence.translation || "";
-          contextCell.textContent = occurrence.context || "";
-          row.cells[2].textContent = [...new Set(word.occurrences.map((entry) => entry.translation).filter(Boolean))].join(", ");
+          const { example: updated } = await bg({ type: "updateVocabularyExample", entryId: entry.id, exampleId: example.id, update: { translation: translationInput.value, context: contextInput.value } });
+          Object.assign(example, updated);
+          entry.examples = entry.examples.map((item) => item.id === updated.id ? updated : item);
+          entry.latestExample = entry.examples[0] || null;
+          translationCell.textContent = example.translation || "";
+          contextCell.textContent = example.context || "";
+          row.cells[2].textContent = [...new Set(entry.examples.map((item) => item.translation).filter(Boolean))].join(", ");
           actions.replaceChildren(editButton);
         } catch (error) {
-          msg.textContent = error instanceof Error ? error.message : "Could not update occurrence.";
+          msg.textContent = error instanceof Error ? error.message : "Could not update example.";
           saveButton.disabled = false;
         }
       });
       const cancelButton = makeIconButton("close", "Cancel editing", "cancel-btn", () => {
-        translationCell.textContent = occurrence.translation || "";
-        contextCell.textContent = occurrence.context || "";
+        translationCell.textContent = example.translation || "";
+        contextCell.textContent = example.context || "";
         actions.replaceChildren(editButton);
       });
       translationCell.replaceChildren(translationInput);
       contextCell.replaceChildren(contextInput);
       actions.replaceChildren(saveButton, cancelButton);
     });
-    const removeButton = makeIconButton("delete", "Remove occurrence", "delete-btn", async (event) => {
+    const removeButton = makeIconButton("delete", "Remove example", "delete-btn", async (event) => {
       const button = event.currentTarget as HTMLButtonElement;
       button.disabled = true;
       msg.textContent = "";
       try {
-        await bg({ type: "deleteOccurrence", id: word.id, occurrenceId: occurrence.id });
+        await bg({ type: "deleteVocabularyExample", entryId: entry.id, exampleId: example.id });
         await load();
       } catch (error) {
-        msg.textContent = error instanceof Error ? error.message : "Could not remove occurrence.";
+        msg.textContent = error instanceof Error ? error.message : "Could not remove example.";
         button.disabled = false;
       }
     });
     actions.append(editButton, removeButton);
     actionCell.append(actions);
-    itemRow.append(translationCell, contextCell, sourceCell, cell(fmtTime(occurrence.videoTimeSeconds), "small"), cell(new Date(occurrence.savedAtUtc).toLocaleString(), "small"), actionCell);
+    itemRow.append(translationCell, contextCell, sourceCell, cell(fmtTime(example.videoTimeSeconds), "small"), cell(new Date(example.savedAtUtc).toLocaleString(), "small"), actionCell);
     body.append(itemRow);
   }
   table.append(head, body);
@@ -205,7 +216,7 @@ function toggleOccurrences(word: VocabularyListItem, row: HTMLTableRowElement) {
   row.after(detailRow);
 }
 
-function showDetails(word: VocabularyListItem) {
+function showDetails(entry: VocabularyListItem) {
   detailsContent.textContent = "";
 
   const heading = document.createElement("div");
@@ -214,10 +225,10 @@ function showDetails(word: VocabularyListItem) {
   const eyebrow = document.createElement("p");
   eyebrow.className = "eyebrow";
   eyebrow.textContent = "Vocabulary entry";
-  const wordTitle = document.createElement("h2");
-  wordTitle.id = "detailsWord";
-  wordTitle.textContent = word.word;
-  title.append(eyebrow, wordTitle);
+  const termTitle = document.createElement("h2");
+  termTitle.id = "detailsTerm";
+  termTitle.textContent = entry.term;
+  title.append(eyebrow, termTitle);
   heading.append(title, makeIconButton("close", "Close", "detail-close", () => detailsDialog.close()));
 
   const grid = document.createElement("div");
@@ -244,109 +255,114 @@ function showDetails(word: VocabularyListItem) {
     grid.append(field);
   };
 
-  const latest = word.latestOccurrence;
-  const translations = [...new Set((word.occurrences || []).map((occurrence) => occurrence.translation).filter(Boolean))].join(", ");
+  const latest = entry.latestExample;
+  const translations = [...new Set((entry.examples || []).map((example) => example.translation).filter(Boolean))].join(", ");
   addField("Translation", translations);
-  addField("Word language", myMemoryLanguageName(word.sourceLanguage));
-  if (word.occurrenceCount <= 1) {
+  addField("Term language", myMemoryLanguageName(entry.sourceLanguage));
+  if (entry.exampleCount <= 1) {
     addField("Subtitle context", latest?.context, true);
     addField("Video time", fmtTime(latest?.videoTimeSeconds || 0));
     addField("Source page", latest?.pageTitle || "", true);
   }
-  if (word.occurrenceCount <= 1) addField("Source URL", latest?.url, true, true);
-  if (word.occurrenceCount > 1) addField("Occurrences", String(word.occurrenceCount), true);
+  if (entry.exampleCount <= 1) addField("Source URL", latest?.url, true, true);
+  if (entry.exampleCount > 1) addField("Examples", String(entry.exampleCount), true);
   const list = document.createElement("section");
   list.className = "detail-grid";
   const headingRow = document.createElement("h3");
-  headingRow.textContent = "Every occurrence";
-  if (word.occurrenceCount > 1) list.append(headingRow);
-  for (const occurrence of word.occurrences || []) {
+  headingRow.textContent = "Every example";
+  if (entry.exampleCount > 1) list.append(headingRow);
+  for (const example of entry.examples || []) {
       const item = document.createElement("div");
       item.className = "detail-field wide";
-      const source = document.createElement(occurrence.url ? "a" : "span");
+      const source = document.createElement(example.url ? "a" : "span");
       if (source instanceof HTMLAnchorElement) {
-        source.href = linkWithTime(occurrence.url, occurrence.videoTimeSeconds);
+        source.href = linkWithTime(example.url, example.videoTimeSeconds);
         source.target = "_blank";
         source.rel = "noreferrer";
       }
-      source.textContent = [occurrence.pageTitle, occurrence.url || occurrence.videoTimeSeconds ? fmtTime(occurrence.videoTimeSeconds) : ""]
+      source.textContent = [example.pageTitle, example.url || example.videoTimeSeconds ? fmtTime(example.videoTimeSeconds) : ""]
         .filter(Boolean).join(" · ");
       const context = document.createElement("p");
-      context.textContent = [occurrence.translation, occurrence.context].filter(Boolean).join(" — ");
+      context.textContent = [example.translation, example.context].filter(Boolean).join(" — ");
       const actions = document.createElement("div");
       actions.className = "action-buttons";
-      const edit = makeIconButton("edit", "Edit occurrence", "edit-btn", () => {
+      const edit = makeIconButton("edit", "Edit example", "edit-btn", () => {
         const translation = document.createElement("input");
         translation.className = "edit-field";
         translation.maxLength = 500;
+        translation.required = true;
         translation.placeholder = "Translation";
-        translation.value = occurrence.translation || "";
+        translation.setAttribute("aria-label", "Translation");
+        translation.value = example.translation || "";
         const subtitle = document.createElement("textarea");
         subtitle.className = "edit-field";
         subtitle.maxLength = 1000;
         subtitle.placeholder = "Subtitle context";
-        subtitle.value = occurrence.context || "";
+        subtitle.value = example.context || "";
         const save = makeButton("Save", "save-btn", async () => {
+          translation.value = translation.value.trim();
+          if (!translation.reportValidity()) return;
           save.disabled = true;
           try {
-            const { occurrence: updated } = await bg({ type: "updateOccurrence", id: word.id, occurrenceId: occurrence.id, update: { translation: translation.value, context: subtitle.value } });
-            word.occurrences = word.occurrences.map((entry) => entry.id === updated.id ? updated : entry);
-            word.latestOccurrence = word.occurrences[0] || null;
+            const { example: updated } = await bg({ type: "updateVocabularyExample", entryId: entry.id, exampleId: example.id, update: { translation: translation.value, context: subtitle.value } });
+            entry.examples = entry.examples.map((item) => item.id === updated.id ? updated : item);
+            entry.latestExample = entry.examples[0] || null;
             detailsDialog.close();
-            showDetails(word);
+            showDetails(entry);
             await load();
           } catch (error) {
             save.disabled = false;
-            msg.textContent = error instanceof Error ? error.message : "Could not update occurrence.";
+            msg.textContent = error instanceof Error ? error.message : "Could not update example.";
           }
         });
-        const cancel = makeButton("Cancel", "cancel-btn", () => showDetails(word));
+        const cancel = makeButton("Cancel", "cancel-btn", () => showDetails(entry));
         item.replaceChild(translation, context);
         item.insertBefore(subtitle, actions);
         actions.replaceChildren(save, cancel, remove);
       });
-      const remove = makeIconButton("delete", "Remove occurrence", "cancel-btn", async () => {
-        await bg({ type: "deleteOccurrence", id: word.id, occurrenceId: occurrence.id });
-        word.occurrences = word.occurrences.filter((item) => item.id !== occurrence.id);
-        word.occurrenceCount = word.occurrences.length;
+      const remove = makeIconButton("delete", "Remove example", "cancel-btn", async () => {
+        await bg({ type: "deleteVocabularyExample", entryId: entry.id, exampleId: example.id });
+        entry.examples = entry.examples.filter((item) => item.id !== example.id);
+        entry.exampleCount = entry.examples.length;
         detailsDialog.close();
         await load();
-        showDetails(word);
+        showDetails(entry);
       });
       actions.append(edit, remove);
       item.append(source, context, actions);
       list.append(item);
   }
   detailsContent.append(heading, grid);
-  if (word.occurrenceCount > 1) detailsContent.append(list);
+  if (entry.exampleCount > 1) detailsContent.append(list);
   detailsDialog.showModal();
 }
 
-function beginEdit(word: VocabularyListItem, row: HTMLTableRowElement) {
-  const wordCell = row.cells[1];
+function beginEdit(entry: VocabularyListItem, row: HTMLTableRowElement) {
+  const termCell = row.cells[1];
   const translationCell = row.cells[2];
   const contextCell = row.cells[3];
   const actionsCell = row.cells[7];
-  const wordInput = document.createElement("input");
-  wordInput.className = "edit-field";
-  wordInput.maxLength = 100;
-  wordInput.value = word.word;
-  wordInput.setAttribute("aria-label", "Vocabulary term");
+  const termInput = document.createElement("input");
+  termInput.className = "edit-field";
+  termInput.maxLength = 100;
+  termInput.value = entry.term;
+  termInput.setAttribute("aria-label", "Vocabulary term");
 
   const translationInput = document.createElement("input");
   translationInput.className = "edit-field";
   translationInput.maxLength = 500;
-  translationInput.value = word.latestOccurrence?.translation || "";
+  translationInput.required = !!entry.latestExample;
+  translationInput.value = entry.latestExample?.translation || "";
   translationInput.setAttribute("aria-label", "Translation");
 
   const contextInput = document.createElement("textarea");
   contextInput.className = "edit-field";
   contextInput.maxLength = 1000;
-  contextInput.value = word.latestOccurrence?.context || "";
+  contextInput.value = entry.latestExample?.context || "";
   contextInput.setAttribute("aria-label", "Subtitle context");
 
-  wordCell.textContent = "";
-  wordCell.append(wordInput);
+  termCell.textContent = "";
+  termCell.append(termInput);
   translationCell.textContent = "";
   translationCell.append(translationInput);
   contextCell.textContent = "";
@@ -355,19 +371,21 @@ function beginEdit(word: VocabularyListItem, row: HTMLTableRowElement) {
   const actions = document.createElement("div");
   actions.className = "action-buttons";
   const saveButton = makeButton("Save", "save-btn", async () => {
-    const updatedWord = wordInput.value.trim();
-    if (!updatedWord) {
+    const updatedTerm = termInput.value.trim();
+    if (!updatedTerm) {
       msg.textContent = "Term is required.";
-      wordInput.focus();
+      termInput.focus();
       return;
     }
+    translationInput.value = translationInput.value.trim();
+    if (!translationInput.reportValidity()) return;
     saveButton.disabled = true;
     cancelButton.disabled = true;
     msg.textContent = "";
     try {
-      const { entry: updatedEntry } = await bg({ type: "updateVocabulary", id: word.id, update: { word: updatedWord } });
-      if (word.latestOccurrence) {
-        await bg({ type: "updateOccurrence", id: updatedEntry.id, occurrenceId: word.latestOccurrence.id, update: { translation: translationInput.value, context: contextInput.value } });
+      const { entry: updatedEntry } = await bg({ type: "updateVocabulary", id: entry.id, update: { term: updatedTerm } });
+      if (entry.latestExample) {
+        await bg({ type: "updateVocabularyExample", entryId: updatedEntry.id, exampleId: entry.latestExample.id, update: { translation: translationInput.value, context: contextInput.value } });
       }
       load();
     } catch (error) {
@@ -379,58 +397,72 @@ function beginEdit(word: VocabularyListItem, row: HTMLTableRowElement) {
   const cancelButton = makeButton("Cancel", "cancel-btn", () => load());
   actions.append(saveButton, cancelButton);
   actionsCell.append(actions);
-  wordInput.focus();
+  termInput.focus();
 }
 
 async function load() {
   if (!currentUser) return;
+  clearTimeout(timer);
+  const version = ++loadVersion;
+  const [sortField, sortDirection] = sortOrder.value.split("-");
+  const sort = sortField === "term" || sortField === "translation" ? sortField : "createdAt";
+  const direction = sortDirection === "asc" ? "asc" : "desc";
+  previousPage.disabled = true;
+  nextPage.disabled = true;
+  count.textContent = "Loading…";
   msg.textContent = "";
   let result;
   try {
-    result = await bg({ type: "listVocabulary", params: { search: search.value.trim(), sourceLanguage: selectedLanguage, page: String(page), pageSize: "50", pageTitle: pageTitleFilter.value } });
+    result = await bg({ type: "listVocabulary", params: {
+      search: search.value, sourceLanguage: selectedLanguage, pageTitle: selectedPageTitle,
+      sort, direction, cursor: pageCursors[page - 1],
+    } });
   } catch (e) {
+    if (version !== loadVersion) return;
     rows.textContent = "";
     count.textContent = "";
     msg.textContent = e instanceof Error ? e.message : "Could not load your vocabulary.";
+    previousPage.disabled = page <= 1;
     return;
   }
-  const list = result.items;
-  totalPages = result.totalPages;
-  if (page > totalPages) {
-    page = totalPages;
-    load();
+  if (version !== loadVersion) return;
+  const { items: list } = result;
+  if (!list.length && !result.nextCursor && page > 1) {
+    page -= 1;
+    await load();
     return;
   }
-  count.textContent = result.totalCount + " " + myMemoryLanguageName(selectedLanguage) + " saved";
-  pageLabel.textContent = "Page " + page + " of " + totalPages;
+  nextCursor = result.nextCursor;
+  count.textContent = list.length ? list.length + " on this page" : "No matching vocabulary";
+  pageLabel.textContent = "Page " + page;
   previousPage.disabled = page <= 1;
-  nextPage.disabled = page >= totalPages;
+  nextPage.disabled = !nextCursor;
   rows.textContent = "";
   for (const w of list) {
     const tr = document.createElement("tr");
-    const latest = w.latestOccurrence;
-    const occurrenceCell = document.createElement("td");
-    if (w.occurrenceCount > 1) {
-      const occurrenceButton = makeIconButton("down", "Show occurrences", "details-btn occurrence-toggle", async (event) => {
+    const latest = w.latestExample;
+    const exampleCell = document.createElement("td");
+    if (w.exampleCount > 1) {
+      const exampleButton = makeIconButton("down", "Show examples", "details-btn example-toggle", async (event) => {
         const button = event.currentTarget as HTMLButtonElement;
         button.disabled = true;
         try {
-          await toggleOccurrences(w, tr);
-          const expanded = tr.nextElementSibling?.classList.contains("occurrence-row");
-          button.title = expanded ? "Hide occurrences" : "Show occurrences";
+          await toggleVocabularyExamples(w, tr);
+          const expanded = tr.nextElementSibling?.classList.contains("example-row");
+          button.title = expanded ? "Hide examples" : "Show examples";
           button.setAttribute("aria-label", button.title);
           renderIcon(button, expanded ? "up" : "down");
         } catch (error) {
-          msg.textContent = error instanceof Error ? error.message : "Could not load occurrences.";
+          msg.textContent = error instanceof Error ? error.message : "Could not load examples.";
         } finally {
           button.disabled = false;
         }
       });
-      occurrenceCell.append(occurrenceButton);
+      exampleCell.append(exampleButton);
     }
-    tr.append(occurrenceCell);
-    const translations = [...new Set((w.occurrences || []).map((occurrence) => occurrence.translation).filter(Boolean))].join(", ");
-    tr.append(cell(w.word, "word"), cell(translations), cell(w.occurrenceCount > 1 ? "" : latest?.context || "", "context-cell"));
+    tr.append(exampleCell);
+    const translations = [...new Set((w.examples || []).map((example) => example.translation).filter(Boolean))].join(", ");
+    tr.append(cell(w.term, "term"), cell(translations), cell(w.exampleCount > 1 ? "" : latest?.context || "", "context-cell"));
 
     const page = document.createElement("td");
     page.className = "page-cell";
@@ -440,17 +472,17 @@ async function load() {
       a.target = "_blank";
       a.rel = "noreferrer";
     }
-    a.textContent = w.occurrenceCount > 1 ? "" : latest?.pageTitle || (latest?.url || "").replace(/^https?:\/\//, "");
+    a.textContent = w.exampleCount > 1 ? "" : latest?.pageTitle || (latest?.url || "").replace(/^https?:\/\//, "");
     a.title = latest?.url || "";
     page.append(a);
-    tr.append(page, cell(w.occurrenceCount > 1 ? "" : fmtTime(latest?.videoTimeSeconds || 0), "small"), cell(new Date(w.lastSavedAtUtc).toLocaleString(), "small"));
+    tr.append(page, cell(w.exampleCount > 1 ? "" : fmtTime(latest?.videoTimeSeconds || 0), "small"), cell(new Date(w.createdAtUtc).toLocaleString(), "small"));
 
     const actionsCell = document.createElement("td");
     const actions = document.createElement("div");
     actions.className = "action-buttons";
     actions.append(
       makeIconButton("view", "View details", "details-btn", () => showDetails(w)),
-      makeIconButton("edit", "Edit word", "edit-btn", () => beginEdit(w, tr)),
+      makeIconButton("edit", "Edit term", "edit-btn", () => beginEdit(w, tr)),
       makeIconButton("delete", "Delete vocabulary entry", "delete-btn", async (event) => {
         const button = event.currentTarget as HTMLButtonElement;
         button.disabled = true;
@@ -469,45 +501,86 @@ async function load() {
   }
 }
 
+function resetPaging() {
+  loadVersion += 1;
+  page = 1;
+  pageCursors = [null];
+  nextCursor = null;
+  previousPage.disabled = true;
+  nextPage.disabled = true;
+}
+
+function resetPageTitles() {
+  pageTitlesVersion += 1;
+  pageTitlesCursor = null;
+  selectedPageTitle = "";
+  pageTitleFilter.replaceChildren(new Option("All page titles", ""));
+}
+
 async function loadPageTitles() {
-  const { items: titles } = await bg({ type: "listVocabularyPageTitles", sourceLanguage: selectedLanguage });
-  const previousSelection = pageTitleFilter.value;
-  pageTitleFilter.textContent = "";
-  const allOption = document.createElement("option");
-  allOption.value = "";
-  allOption.textContent = "All page titles";
-  pageTitleFilter.append(allOption);
-  for (const title of titles) {
-    const option = document.createElement("option");
-    option.value = title;
-    option.textContent = title;
-    pageTitleFilter.append(option);
+  if (!currentUser) return;
+  const version = ++pageTitlesVersion;
+  pageTitleAction.disabled = true;
+  pageTitleAction.text = "Loading page titles…";
+  pageTitleFilter.append(pageTitleAction);
+  try {
+    const result = await bg({ type: "listVocabularyPageTitles", sourceLanguage: selectedLanguage, cursor: pageTitlesCursor });
+    if (version !== pageTitlesVersion) return;
+    pageTitlesCursor = result.nextCursor;
+    pageTitleAction.remove();
+    for (const title of result.items) pageTitleFilter.add(new Option(title, title));
+    if (pageTitlesCursor) {
+      pageTitleAction.text = "Load more page titles…";
+      pageTitleAction.disabled = false;
+      pageTitleFilter.append(pageTitleAction);
+    }
+  } catch {
+    if (version !== pageTitlesVersion) return;
+    pageTitleAction.text = "Retry loading page titles";
+    pageTitleAction.disabled = false;
   }
-  pageTitleFilter.value = titles.includes(previousSelection) ? previousSelection : "";
 }
 
 let timer: number | undefined;
 languageFilter.addEventListener("change", () => {
-    selectedLanguage = languageFilter.value;
-    page = 1;
-    pageTitleFilter.value = "";
-    loadPageTitles().then(load).catch((error) => {
-      msg.textContent = error instanceof Error ? error.message : "Could not load page title filters.";
-    });
+  selectedLanguage = languageFilter.value;
+  resetPageTitles();
+  resetPaging();
+  loadPageTitles();
+  load();
 });
 const initialSearch = new URLSearchParams(location.search).get("search") ||
-  new URLSearchParams(location.search).get("word");
+  new URLSearchParams(location.search).get("term");
 if (initialSearch) {
   search.value = initialSearch;
 }
-search.addEventListener("input", () => {
+function scheduleFilter() {
+  resetPaging();
   clearTimeout(timer);
-  page = 1;
   timer = setTimeout(load, 250);
+}
+search.addEventListener("input", scheduleFilter);
+pageTitleFilter.addEventListener("change", () => {
+  if (pageTitleFilter.selectedOptions[0] === pageTitleAction) {
+    pageTitleFilter.value = selectedPageTitle;
+    loadPageTitles();
+    return;
+  }
+  selectedPageTitle = pageTitleFilter.value;
+  resetPaging();
+  load();
 });
-pageTitleFilter.addEventListener("change", () => { page = 1; load(); });
+sortOrder.addEventListener("change", () => {
+  resetPaging();
+  load();
+});
 previousPage.addEventListener("click", () => { if (page > 1) { page -= 1; load(); } });
-nextPage.addEventListener("click", () => { if (page < totalPages) { page += 1; load(); } });
+nextPage.addEventListener("click", () => {
+  if (!nextCursor) return;
+  pageCursors[page] = nextCursor;
+  page += 1;
+  load();
+});
 async function showAccount() {
   let user;
   try {
@@ -518,21 +591,21 @@ async function showAccount() {
     ({ user } = await bg({ type: "firebaseSession" }));
   } catch (error) {
     currentUser = null;
+    resetPageTitles();
     authPanel.classList.remove("auth-hidden");
     libraryContent.classList.add("auth-hidden");
     authMsg.textContent = error instanceof Error ? error.message : "Could not check your Firebase session.";
     return;
   }
   currentUser = user;
+  resetPageTitles();
+  resetPaging();
   authPanel.classList.toggle("auth-hidden", !!user);
   libraryContent.classList.toggle("auth-hidden", !user);
   signOutButton.classList.toggle("auth-hidden", !user);
   accountEmail.textContent = user?.email || "";
   authMsg.textContent = "";
-  if (user) {
-    try { await loadPageTitles().then(load); }
-    catch (error) { msg.textContent = error instanceof Error ? error.message : "Could not load your vocabulary."; }
-  }
+  if (user) await Promise.all([load(), loadPageTitles()]);
 }
 
 signInButton.addEventListener("click", async () => {
@@ -583,6 +656,8 @@ localCreateButton.addEventListener("click", () => localSignIn(true));
 signOutButton.addEventListener("click", async () => {
   await bg({ type: "firebaseSignOut" });
   currentUser = null;
+  resetPageTitles();
+  resetPaging();
   rows.textContent = "";
   count.textContent = "";
   await showAccount();

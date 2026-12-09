@@ -2,8 +2,143 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    function hasFields(data, fields) {
+      return data.keys().hasAll(fields) && data.keys().hasOnly(fields);
+    }
+
+    function boundedText(value, maxLength) {
+      return value is string && value.size() <= maxLength;
+    }
+
+    function validId(value) {
+      return value is string && value.matches('[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}');
+    }
+
+    function vocabularyTerm(userId, entryId) {
+      return /databases/$(database)/documents/users/$(userId)/vocabularyTerms/$(entryId);
+    }
+
+    function vocabularyKey(userId, lookupKey) {
+      return /databases/$(database)/documents/users/$(userId)/vocabularyKeys/$(lookupKey);
+    }
+
+    function indexesVocabularyChange(userId, entryId) {
+      return getAfter(/databases/$(database)/documents/users/$(userId)/vocabularyIndexJobs/$(entryId))
+        .data.updatedAt == request.time;
+    }
+
+    function validLanguage(language) {
+      return boundedText(language, 16) && language.matches('[a-z]{2,3}(-[A-Z]{2}|-[a-z]{2})?');
+    }
+
+    function validIndexKey(key) {
+      return key is string && key.matches('[A-Za-z0-9_-]{43}');
+    }
+
+    function validTerm(userId, entryId, data) {
+      return validId(entryId)
+        && hasFields(data, ['term', 'sourceLanguage', 'lookupKey', 'createdAt', 'updatedAt'])
+        && boundedText(data.term, 100) && data.term.trim().size() > 0
+        && validLanguage(data.sourceLanguage)
+        && boundedText(data.lookupKey, 512) && data.lookupKey.matches('[A-Za-z0-9_-]+')
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time
+        && getAfter(vocabularyKey(userId, data.lookupKey)).data.entryId == entryId
+        && indexesVocabularyChange(userId, entryId);
+    }
+
+    function validExample(exampleId, data) {
+      return validId(exampleId)
+        && hasFields(data, ['entryId', 'translation', 'context', 'pageTitle', 'url', 'videoTimeSeconds', 'savedAt'])
+        && validId(data.entryId)
+        && boundedText(data.translation, 500) && data.translation.trim().size() > 0
+        && boundedText(data.context, 1000)
+        && boundedText(data.pageTitle, 300)
+        && boundedText(data.url, 2048) && data.url.matches('https?://[^/?#\\s]+[^\\s]*')
+        && data.videoTimeSeconds is number && data.videoTimeSeconds >= 0
+        && data.videoTimeSeconds <= 9007199254740991
+        && data.savedAt is timestamp;
+    }
+
     match /users/{userId}/vocabulary/{entryId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read, write: if isOwner(userId);
+    }
+
+    match /users/{userId}/vocabularyTerms/{entryId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && validTerm(userId, entryId, request.resource.data)
+        && request.resource.data.createdAt == request.time;
+      allow update: if isOwner(userId) && validTerm(userId, entryId, request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.sourceLanguage == resource.data.sourceLanguage
+        && (request.resource.data.lookupKey == resource.data.lookupKey
+          || !existsAfter(vocabularyKey(userId, resource.data.lookupKey)));
+      allow delete: if isOwner(userId) && !existsAfter(vocabularyKey(userId, resource.data.lookupKey))
+        && indexesVocabularyChange(userId, entryId);
+    }
+
+    match /users/{userId}/vocabularyKeys/{lookupKey} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && hasFields(request.resource.data, ['entryId'])
+        && validId(request.resource.data.entryId)
+        && getAfter(vocabularyTerm(userId, request.resource.data.entryId)).data.lookupKey == lookupKey;
+      allow delete: if isOwner(userId) && (
+        !existsAfter(vocabularyTerm(userId, resource.data.entryId))
+        || getAfter(vocabularyTerm(userId, resource.data.entryId)).data.lookupKey != lookupKey);
+    }
+
+    match /users/{userId}/vocabularyExamples/{exampleId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && validExample(exampleId, request.resource.data)
+        && request.resource.data.savedAt == request.time
+        && getAfter(vocabularyTerm(userId, request.resource.data.entryId)).data.updatedAt == request.time;
+      allow update: if isOwner(userId) && validExample(exampleId, request.resource.data)
+        && request.resource.data.entryId == resource.data.entryId
+        && request.resource.data.savedAt == resource.data.savedAt
+        && getAfter(vocabularyTerm(userId, resource.data.entryId)).data.updatedAt == request.time;
+      allow delete: if isOwner(userId) && (
+        !existsAfter(vocabularyTerm(userId, resource.data.entryId))
+        || getAfter(vocabularyTerm(userId, resource.data.entryId)).data.updatedAt == request.time);
+    }
+
+    // The extension writes account-scoped projections for native Firestore queries.
+    function validIndexRow(userId, indexId, data) {
+      let required = ['entryId', 'createdAt', 'term', 'translation', 'prefixes', 'scope', 'fingerprint'];
+      return validIndexKey(indexId)
+        && data.keys().hasAll(required) && data.keys().hasOnly(required.concat(['pageTitleScope']))
+        && validId(data.entryId) && data.createdAt is timestamp
+        && boundedText(data.term, 400) && data.term.trim().size() > 0
+        && boundedText(data.translation, 1500)
+        && data.prefixes is list && data.prefixes.size() > 0 && data.prefixes.size() <= 1801
+        && validIndexKey(data.scope) && validIndexKey(data.fingerprint)
+        && (!('pageTitleScope' in data) || data.pageTitleScope == data.scope)
+        && get(vocabularyTerm(userId, data.entryId)).data.createdAt == data.createdAt;
+    }
+
+    match /users/{userId}/vocabularyIndex/{indexId} {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId) && validIndexRow(userId, indexId, request.resource.data);
+    }
+
+    match /users/{userId}/vocabularyPageTitles/{titleId} {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId) && validIndexKey(titleId)
+        && hasFields(request.resource.data, ['sourceLanguage', 'sortTitle', 'pageTitle', 'entryCount'])
+        && validLanguage(request.resource.data.sourceLanguage)
+        && boundedText(request.resource.data.pageTitle, 300) && request.resource.data.pageTitle.trim().size() > 0
+        && boundedText(request.resource.data.sortTitle, 1500) && request.resource.data.sortTitle.trim().size() > 0
+        && request.resource.data.entryCount is int && request.resource.data.entryCount > 0;
+    }
+
+    match /users/{userId}/vocabularyIndexJobs/{entryId} {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId) && validId(entryId)
+        && hasFields(request.resource.data, ['updatedAt'])
+        && request.resource.data.updatedAt == request.time;
     }
   }
 }

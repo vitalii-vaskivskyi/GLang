@@ -13,7 +13,7 @@ if not exist "%~dp0node_modules\.bin\tsc.cmd" (
 call npm.cmd --prefix "%SOURCE%" run build
 if errorlevel 1 exit /b 1
 
-tar -a -c -f "%STAGED_ZIP%" -C "%SOURCE%" icons content.css FIREBASE.md manifest.json popup.html saved.html -C "%COMPILED%" background.js content.js firebase-config.js inject.js popup.js saved.js -C "%~dp0.." firestore.rules languages.js
+tar -a -c -f "%STAGED_ZIP%" -C "%SOURCE%" icons content.css FIREBASE.md manifest.json popup.html saved.html -C "%COMPILED%" background.js content.js firebase-config.js inject.js popup.js saved.js vocabulary-index.js -C "%~dp0.." firestore.rules languages.js
 if errorlevel 1 goto :failed
 
 move /Y "%STAGED_ZIP%" "%OUTPUT%" >nul

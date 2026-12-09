@@ -17,7 +17,7 @@ interface Window {
   __glangLoaded?: boolean;
 }
 
-interface VocabularyOccurrence {
+interface VocabularyExample {
   id: string;
   translation: string;
   context: string;
@@ -29,36 +29,43 @@ interface VocabularyOccurrence {
 
 interface VocabularyEntry {
   id: string;
-  userId: string;
-  word: string;
+  term: string;
   sourceLanguage: string;
-  occurrences: VocabularyOccurrence[];
-  lastSavedAtUtc: string;
+  createdAtUtc: string;
 }
 
 interface VocabularyListItem extends VocabularyEntry {
-  occurrenceCount: number;
-  latestOccurrence: VocabularyOccurrence | null;
+  examples: VocabularyExample[];
+  exampleCount: number;
+  latestExample: VocabularyExample | null;
+  lastSavedAtUtc: string;
 }
+
+type VocabularySort = "createdAt" | "term" | "translation";
+type VocabularyDirection = "asc" | "desc";
+type VocabularyCursor = [{ stringValue: string } | { timestampValue: string }, { referenceValue: string }];
 
 interface VocabularyQuery {
   search?: string;
   sourceLanguage?: string;
-  page?: string | number;
-  pageSize?: string | number;
   pageTitle?: string;
+  sort?: VocabularySort;
+  direction?: VocabularyDirection;
+  cursor?: VocabularyCursor | null;
 }
 
 interface VocabularyPage {
   items: VocabularyListItem[];
-  page: number;
-  pageSize: number;
-  totalCount: number;
-  totalPages: number;
+  nextCursor: VocabularyCursor | null;
+}
+
+interface VocabularyPageTitles {
+  items: string[];
+  nextCursor: VocabularyCursor | null;
 }
 
 interface VocabularyLocation {
-  word: string;
+  term: string;
   sourceLanguage: string;
   pageUrl: string;
   videoTimeSeconds: number;
@@ -67,14 +74,14 @@ interface VocabularyLocation {
 interface VocabularyMatch {
   alreadySaved: boolean;
   id: string | null;
-  occurrenceId: string | null;
+  exampleId: string | null;
   error?: string;
 }
 
-type OccurrenceUpdate = Partial<Pick<VocabularyOccurrence, "translation" | "context">>;
+type VocabularyExampleUpdate = Partial<Pick<VocabularyExample, "translation" | "context">>;
 type FirebaseUser = { uid: string; email?: string };
 
-interface WordInfo {
+interface TermInfo {
   pronunciation: string;
   audio: string;
   meanings: { partOfSpeech: string; synonyms: string[]; definition: string }[];
@@ -92,22 +99,21 @@ type PageSubtitleMessage = { kind: "sub" | "yt"; url: string } | { kind: "subtex
 
 interface BackgroundMessages {
   translate: [{ text: string; source: string; target: string }, { result: string }];
-  wordInfo: [{ word: string }, { info: WordInfo }];
+  termInfo: [{ term: string }, { info: TermInfo }];
   fetchText: [{ url: string }, { text: string }];
   firebaseSignIn: [{ googleIdToken: string }, FirebaseUser];
   firebaseLocalSignIn: [{ email: string; password: string; createAccount: boolean }, FirebaseUser];
   firebaseOAuthConfig: [unknown, { googleClientId?: string; useEmulators: boolean }];
   firebaseSignOut: [unknown, { signedOut: boolean }];
   firebaseSession: [unknown, { user: FirebaseUser | null }];
-  findVocabularyOccurrence: [VocabularyLocation, VocabularyMatch];
+  findVocabularyExample: [VocabularyLocation, VocabularyMatch];
   saveVocabularyTerm: [VocabularyLocation & { translation: string; context: string; pageTitle: string }, VocabularyMatch];
-  openVocabulary: [{ word: string; sourceLanguage: string }, unknown];
+  openVocabulary: [{ term: string; sourceLanguage: string }, unknown];
   listVocabulary: [{ params: VocabularyQuery }, VocabularyPage];
-  listVocabularyPageTitles: [{ sourceLanguage: string }, { items: string[] }];
-  updateVocabulary: [{ id: string; update: Partial<Pick<VocabularyEntry, "word">> }, { entry: VocabularyEntry }];
-  updateOccurrence: [{ id: string; occurrenceId: string; update: OccurrenceUpdate }, { occurrence: VocabularyOccurrence }];
-  deleteOccurrence: [{ id: string; occurrenceId: string }, { removed: boolean }];
-  deleteVocabularyOccurrence: [{ entryId: string | null; occurrenceId: string }, { removed: boolean }];
+  listVocabularyPageTitles: [{ sourceLanguage: string; cursor: VocabularyCursor | null }, VocabularyPageTitles];
+  updateVocabulary: [{ id: string; update: Partial<Pick<VocabularyEntry, "term">> }, { entry: VocabularyEntry }];
+  updateVocabularyExample: [{ entryId: string; exampleId: string; update: VocabularyExampleUpdate }, { example: VocabularyExample }];
+  deleteVocabularyExample: [{ entryId: string | null; exampleId: string }, { removed: boolean }];
   deleteVocabulary: [{ id: string }, { removed: boolean }];
 }
 

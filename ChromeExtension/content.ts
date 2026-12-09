@@ -814,7 +814,7 @@ interface YoutubeCaptions {
     tip.style.display = "block";
     positionTip(span);
 
-    let info: WordInfo | null = null;
+    let info: TermInfo | null = null;
     let infoLoaded = false;
     let infoPromise: Promise<void> | null = null;
 
@@ -852,7 +852,7 @@ interface YoutubeCaptions {
       }
     };
 
-    const loadWordInfo = () => {
+    const loadTermInfo = () => {
       if (infoLoaded) return Promise.resolve();
       if (infoPromise) return infoPromise;
       if (settings.source !== "en") {
@@ -862,7 +862,7 @@ interface YoutubeCaptions {
         return Promise.resolve();
       }
       meta.textContent = "Loading…";
-      infoPromise = bg({ type: "wordInfo", word }).then((response) => {
+      infoPromise = bg({ type: "termInfo", term: word }).then((response) => {
         if (tipBox.dataset.word !== word) return;
         info = response.ok ? response.info : null;
         meta.textContent = info?.pronunciation || myMemoryLanguageName(settings.source);
@@ -891,25 +891,26 @@ interface YoutubeCaptions {
       expand.setAttribute("aria-expanded", String(expanded));
       expand.title = expanded ? "Hide dictionary details" : "Show dictionary details";
       expand.textContent = expanded ? "⌃" : "⌄";
-      if (expanded) loadWordInfo();
+      if (expanded) loadTermInfo();
       positionTip(span);
     };
 
     const [tr, savedResponse] = await Promise.all([
       translateText(word),
-      bg({ type: "findVocabularyOccurrence", word, sourceLanguage: settings.source, pageUrl: location.href, videoTimeSeconds: primary ? primary.currentTime : 0 }),
+      bg({ type: "findVocabularyExample", term: word, sourceLanguage: settings.source, pageUrl: location.href, videoTimeSeconds: primary ? primary.currentTime : 0 }),
     ]);
     if (tipBox.dataset.word !== word) return;
-    translation.textContent = tr || "?";
+    const translatedTerm = tr.trim();
+    translation.textContent = translatedTerm || "Translation unavailable";
 
-    let savedId = savedResponse.ok ? savedResponse.occurrenceId : null;
+    let savedExampleId = savedResponse.ok ? savedResponse.exampleId : null;
     let savedEntryId = savedResponse.ok ? savedResponse.id : null;
     const renderSavedState = () => {
-      const isSaved = !!savedId;
+      const isSaved = !!savedExampleId;
       btn.textContent = isSaved ? "✓" : "♡";
-      btn.title = isSaved ? "In vocabulary" : "Add to vocabulary";
+      btn.title = isSaved ? "In vocabulary" : translatedTerm ? "Add to vocabulary" : "A translation is required to save this term";
       btn.setAttribute("aria-label", btn.title);
-      btn.disabled = false;
+      btn.disabled = !translatedTerm;
       btn.hidden = isSaved;
       viewBtn.hidden = !isSaved;
       removeBtn.hidden = !isSaved;
@@ -920,42 +921,42 @@ interface YoutubeCaptions {
     btn.addEventListener("click", async () => {
       btn.disabled = true;
       btn.textContent = "…";
-      btn.title = "Saving word";
+      btn.title = "Saving term";
       const r = await bg({
         type: "saveVocabularyTerm",
-        word,
+        term: word,
         sourceLanguage: settings.source,
-        translation: tr || "",
+        translation: translatedTerm,
         context: (enEl?.textContent || "").replace(/\s+/g, " ").trim(),
         pageTitle: document.title,
         pageUrl: location.href, // the background replaces this with the address of the whole tab
         videoTimeSeconds: primary ? primary.currentTime : 0,
       });
       if (r.ok) {
-        savedId = r.occurrenceId;
+        savedExampleId = r.exampleId;
         savedEntryId = r.id;
-        if (!savedId) {
-          const current = await bg({ type: "findVocabularyOccurrence", word, sourceLanguage: settings.source, pageUrl: location.href, videoTimeSeconds: primary ? primary.currentTime : 0 });
-          savedId = current.ok ? current.occurrenceId : null;
+        if (!savedExampleId) {
+          const current = await bg({ type: "findVocabularyExample", term: word, sourceLanguage: settings.source, pageUrl: location.href, videoTimeSeconds: primary ? primary.currentTime : 0 });
+          savedExampleId = current.ok ? current.exampleId : null;
           savedEntryId = current.ok ? current.id : savedEntryId;
         }
         renderSavedState();
       }
       else {
         btn.textContent = "♡";
-        btn.title = r.error || "Could not save word";
+        btn.title = r.error || "Could not save term";
         btn.disabled = false;
       }
       positionTip(span);
     });
-    viewBtn.addEventListener("click", () => bg({ type: "openVocabulary", word, sourceLanguage: settings.source }));
+    viewBtn.addEventListener("click", () => bg({ type: "openVocabulary", term: word, sourceLanguage: settings.source }));
     removeBtn.addEventListener("click", async () => {
-      if (!savedId) return;
+      if (!savedExampleId) return;
       removeBtn.disabled = true;
       removeBtn.textContent = "…";
-      const result = await bg({ type: "deleteVocabularyOccurrence", entryId: savedEntryId, occurrenceId: savedId });
+      const result = await bg({ type: "deleteVocabularyExample", entryId: savedEntryId, exampleId: savedExampleId });
       if (result.ok) {
-        savedId = null;
+        savedExampleId = null;
         renderSavedState();
       } else {
         removeBtn.disabled = false;

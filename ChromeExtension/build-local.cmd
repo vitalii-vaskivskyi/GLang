@@ -18,7 +18,7 @@ robocopy "%SOURCE%" "%OUTPUT%" /E /XD "%OUTPUT%" "%COMPILED%" "%~dp0node_modules
 set "ROBOCOPY_RESULT=%ERRORLEVEL%"
 if %ROBOCOPY_RESULT% GEQ 8 exit /b %ROBOCOPY_RESULT%
 
-robocopy "%COMPILED%" "%OUTPUT%" background.js content.js inject.js popup.js saved.js
+robocopy "%COMPILED%" "%OUTPUT%" background.js content.js inject.js popup.js saved.js vocabulary-index.js
 set "ROBOCOPY_RESULT=%ERRORLEVEL%"
 if %ROBOCOPY_RESULT% GEQ 8 exit /b %ROBOCOPY_RESULT%
 

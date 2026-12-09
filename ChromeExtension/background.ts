@@ -1,5 +1,5 @@
 // Network work happens here so that page CORS rules don't get in the way.
-importScripts("firebase-config.js", "languages.js");
+importScripts("firebase-config.js", "languages.js", "vocabulary-index.js");
 
 interface FirebaseSignInData {
   idToken: string;
@@ -15,8 +15,56 @@ interface FirebaseSession extends FirebaseUser {
   expiresAt: number;
 }
 
+interface FirestoreValue {
+  stringValue?: string;
+  timestampValue?: string;
+  doubleValue?: number;
+  integerValue?: string;
+  arrayValue?: { values: FirestoreValue[] };
+}
+
+type FirestoreFields = Record<string, FirestoreValue>;
+
 interface FirestoreDocument {
-  fields?: { data?: { stringValue?: string } };
+  name: string;
+  fields: FirestoreFields;
+  updateTime: string;
+}
+
+type FirestorePrecondition = { exists: false } | { updateTime: string };
+type FirestoreTimeTransform = { fieldPath: string; setToServerValue: "REQUEST_TIME" };
+type FirestoreWrite = {
+  update: Pick<FirestoreDocument, "name" | "fields">;
+  currentDocument?: FirestorePrecondition;
+  updateMask?: { fieldPaths: string[] };
+  updateTransforms: FirestoreTimeTransform[];
+} | {
+  transform: { document: string; fieldTransforms: FirestoreTimeTransform[] };
+  currentDocument: FirestorePrecondition;
+} | { delete: string; currentDocument?: FirestorePrecondition };
+
+type FirestoreField = { fieldPath: string };
+type FirestoreOperator = "ARRAY_CONTAINS" | "EQUAL" | "IN";
+type FirestoreFieldFilter = { fieldFilter: { field: FirestoreField; op: FirestoreOperator; value: FirestoreValue } };
+
+interface FirestoreQuery {
+  from: { collectionId: string }[];
+  where?: FirestoreFieldFilter | { compositeFilter: { op: "AND"; filters: FirestoreFieldFilter[] } };
+  select?: { fields: FirestoreField[] };
+  orderBy?: { field: FirestoreField; direction: "ASCENDING" | "DESCENDING" }[];
+  limit?: number;
+  startAt?: { values: VocabularyCursor; before: boolean };
+}
+
+type FirestoreErrorResponse = { error?: { message?: string; status?: string } };
+type StoredVocabularyEntry = VocabularyEntry & { lookupKey: string };
+type StoredVocabularyExample = VocabularyExample & { entryId: string };
+type VocabularyRecord = { document: FirestoreDocument; entry: StoredVocabularyEntry };
+
+class FirestoreWriteError extends Error {
+  constructor(message: string, readonly code?: string) {
+    super(message);
+  }
 }
 
 interface DictionaryEntry {
@@ -33,6 +81,9 @@ const cache = new Map<string, string>();
 let translateRequestQueue: Promise<unknown> = Promise.resolve();
 
 const FIREBASE_AUTH_KEY = "firebaseAuth";
+const VOCABULARY_TERMS = "vocabularyTerms";
+const VOCABULARY_KEYS = "vocabularyKeys";
+const VOCABULARY_EXAMPLES = "vocabularyExamples";
 
 async function firebaseConfig() {
   if (!FIREBASE_CONFIG.projectId || !FIREBASE_CONFIG.apiKey) {
@@ -112,65 +163,173 @@ async function firebaseToken(forceRefresh = false) {
   return { config, auth };
 }
 
-async function firestoreRequest(path: string, options: RequestInit = {}) {
+async function firestoreRequest(
+  pathForUser: (encodedUid: string, root: string) => string,
+  optionsForUser: RequestInit | ((uid: string, root: string) => RequestInit) = {},
+) {
   const { config, auth } = await firebaseToken();
   const firestoreBaseUrl = config.useEmulators ? config.firestoreEmulatorUrl + "/v1" : "https://firestore.googleapis.com/v1";
-  const url = firestoreBaseUrl + "/projects/" + encodeURIComponent(config.projectId) + "/databases/(default)/documents/" + path;
+  const root = "projects/" + config.projectId + "/databases/(default)/documents";
+  const url = firestoreBaseUrl + "/" + root + pathForUser(encodeURIComponent(auth.uid), root);
+  const options = typeof optionsForUser === "function" ? optionsForUser(auth.uid, root) : optionsForUser;
   let response = await fetch(url, { ...options, headers: { "Content-Type": "application/json", Authorization: "Bearer " + auth.idToken, ...(options.headers || {}) } });
   if (response.status === 401) {
     const refreshed = await firebaseToken(true);
+    if (refreshed.auth.uid !== auth.uid) throw new Error("The signed-in Firebase account changed.");
     response = await fetch(url, { ...options, headers: { "Content-Type": "application/json", Authorization: "Bearer " + refreshed.auth.idToken, ...(options.headers || {}) } });
   }
   return response;
 }
 
-function entryFromDocument(doc: FirestoreDocument): VocabularyEntry | null {
-  try { return JSON.parse(doc.fields?.data?.stringValue || "{}"); } catch { return null; }
+function firestoreText(doc: FirestoreDocument, field: string, type: "stringValue" | "timestampValue" = "stringValue") {
+  const value = doc.fields[field]?.[type];
+  if (value === undefined) throw new Error(`Firestore returned an invalid ${field} field.`);
+  return value;
 }
 
-async function listVocabularyDocuments() {
-  const { auth } = await firebaseToken();
-  const docs: FirestoreDocument[] = [];
-  let pageToken = "";
-  do {
-    const query = new URLSearchParams({ pageSize: "1000" });
-    if (pageToken) query.set("pageToken", pageToken);
-    const response = await firestoreRequest(`users/${encodeURIComponent(auth.uid)}/vocabulary?${query}`);
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error?.message || "Could not load vocabulary from Firestore.");
-    docs.push(...(data.documents || []));
-    pageToken = data.nextPageToken || "";
-  } while (pageToken);
-  return docs.map(entryFromDocument).filter((entry) => entry !== null);
+function entryFromDocument(doc: FirestoreDocument): StoredVocabularyEntry {
+  return {
+    id: documentId(doc),
+    term: firestoreText(doc, "term"),
+    sourceLanguage: firestoreText(doc, "sourceLanguage"),
+    lookupKey: firestoreText(doc, "lookupKey"),
+    createdAtUtc: firestoreText(doc, "createdAt", "timestampValue"),
+  };
 }
 
-function encodeFirestoreData(value: VocabularyEntry) {
-  return { fields: { data: { stringValue: JSON.stringify(value) } } };
+function exampleFromDocument(doc: FirestoreDocument): StoredVocabularyExample {
+  const { videoTimeSeconds } = doc.fields;
+  return {
+    id: documentId(doc),
+    entryId: firestoreText(doc, "entryId"),
+    translation: firestoreText(doc, "translation"),
+    context: firestoreText(doc, "context"),
+    pageTitle: firestoreText(doc, "pageTitle"),
+    url: firestoreText(doc, "url"),
+    videoTimeSeconds: Number(videoTimeSeconds.doubleValue ?? videoTimeSeconds.integerValue),
+    savedAtUtc: firestoreText(doc, "savedAt", "timestampValue"),
+  };
 }
 
-function vocabularyDocumentId(word: string, language: string) {
-  const bytes = new TextEncoder().encode(language + ":" + word.trim().toLowerCase());
+function documentId(document: FirestoreDocument) {
+  return document.name.slice(document.name.lastIndexOf("/") + 1);
+}
+
+function documentOwner(document: FirestoreDocument) {
+  return document.name.split("/").slice(0, -2).join("/");
+}
+
+// Firestore omits trailing fractional zeros in REST timestamps.
+function timestampSortKey(value: string) {
+  return value.slice(0, 19) + value.slice(20, -1).padEnd(9, "0");
+}
+
+function compareVocabularyExamples(a: Pick<VocabularyExample, "id" | "savedAtUtc">, b: Pick<VocabularyExample, "id" | "savedAtUtc">) {
+  return timestampSortKey(b.savedAtUtc).localeCompare(timestampSortKey(a.savedAtUtc)) || a.id.localeCompare(b.id);
+}
+
+async function readFirestoreResponse<T>(response: Response, message: string): Promise<T> {
+  if (response.ok) return response.json();
+  const { error }: FirestoreErrorResponse = await response.json();
+  throw new Error(error?.message || message);
+}
+
+async function vocabularyOwner() {
+  const { config, auth } = await firebaseToken();
+  return `projects/${config.projectId}/databases/(default)/documents/users/${auth.uid}`;
+}
+
+async function readVocabularyDocument(collection: string, id: string, expectedOwner?: string) {
+  const response = await firestoreRequest((uid, root) => {
+    if (expectedOwner && expectedOwner !== `${root}/users/${decodeURIComponent(uid)}`) {
+      throw new Error("The signed-in Firebase account changed.");
+    }
+    return `/users/${uid}/${collection}/${encodeURIComponent(id)}`;
+  });
+  if (response.status === 404) return null;
+  return readFirestoreResponse<FirestoreDocument>(response, "Could not load vocabulary from Firestore.");
+}
+
+async function readVocabulary(id: string, owner?: string): Promise<VocabularyRecord | null> {
+  const document = await readVocabularyDocument(VOCABULARY_TERMS, id, owner);
+  return document ? { document, entry: entryFromDocument(document) } : null;
+}
+
+function vocabularyLookupKey(term: string, language: string) {
+  const bytes = new TextEncoder().encode(language + ":" + term.trim().toLowerCase());
   let binary = "";
   bytes.forEach((value) => binary += String.fromCharCode(value));
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-async function writeVocabulary(entry: VocabularyEntry) {
-  const { auth } = await firebaseToken();
-  const collectionPath = `users/${encodeURIComponent(auth.uid)}/vocabulary`;
-  const path = `${collectionPath}/${encodeURIComponent(entry.id)}`;
-  const body = JSON.stringify(encodeFirestoreData(entry));
-  const create = await firestoreRequest(collectionPath + "?documentId=" + encodeURIComponent(entry.id), { method: "POST", body });
-  if (create.ok) return;
-  if (create.status !== 409) {
-    const data = await create.json().catch(() => ({}));
-    throw new Error(data.error?.message || "Could not save vocabulary entry to Firestore.");
-  }
-  const update = await firestoreRequest(path + "?updateMask.fieldPaths=data", { method: "PATCH", body });
-  if (!update.ok) {
-    const data = await update.json().catch(() => ({}));
-    throw new Error(data.error?.message || "Could not update vocabulary entry in Firestore.");
-  }
+function createVocabularyDocument(name: string, fields: FirestoreFields, timeFields: string[] = []): FirestoreWrite {
+  return {
+    update: { name, fields },
+    currentDocument: { exists: false },
+    updateTransforms: timeFields.map((fieldPath) => ({ fieldPath, setToServerValue: "REQUEST_TIME" })),
+  };
+}
+
+function updateVocabularyDocument(document: FirestoreDocument, fields: FirestoreFields, timeFields: string[] = []): FirestoreWrite {
+  const fieldPaths = Object.keys(fields);
+  const fieldTransforms: FirestoreTimeTransform[] = timeFields.map((fieldPath) => ({ fieldPath, setToServerValue: "REQUEST_TIME" }));
+  const currentDocument = { updateTime: document.updateTime };
+  if (!fieldPaths.length) return { transform: { document: document.name, fieldTransforms }, currentDocument };
+  return {
+    update: { name: document.name, fields },
+    updateMask: { fieldPaths },
+    currentDocument,
+    updateTransforms: fieldTransforms,
+  };
+}
+
+async function commitVocabulary(owner: string, writes: FirestoreWrite[]) {
+  const response = await firestoreRequest(() => ":commit", (uid, root) => {
+    if (owner !== `${root}/users/${uid}`) throw new Error("The signed-in Firebase account changed.");
+    return { method: "POST", body: JSON.stringify({ writes }) };
+  });
+  if (response.ok) return;
+  const { error }: FirestoreErrorResponse = await response.json();
+  throw new FirestoreWriteError(error?.message || "Could not save changes to Firestore.", error?.status);
+}
+
+async function runVocabularyQuery(structuredQuery: FirestoreQuery, expectedOwner?: string) {
+  const response = await firestoreRequest((uid, root) => {
+    if (expectedOwner && expectedOwner !== `${root}/users/${decodeURIComponent(uid)}`) {
+      throw new Error("The signed-in Firebase account changed.");
+    }
+    return `/users/${uid}:runQuery`;
+  }, {
+    method: "POST",
+    body: JSON.stringify({ structuredQuery }),
+  });
+  const data = await readFirestoreResponse<{ document?: FirestoreDocument }[]>(response, "Could not load vocabulary from Firestore.");
+  return data.flatMap(({ document }) => document ? [document] : []);
+}
+
+function fieldFilter(fieldPath: string, op: FirestoreOperator, value: FirestoreValue): FirestoreFieldFilter {
+  return { fieldFilter: { field: { fieldPath }, op, value } };
+}
+
+function andFilters(filters: FirestoreFieldFilter[]): NonNullable<FirestoreQuery["where"]> {
+  return filters.length === 1 ? filters[0] : { compositeFilter: { op: "AND", filters } };
+}
+
+function queryExampleDocuments(
+  owner: string,
+  ids: string[],
+  { url, limit, fields }: { url?: string; limit?: number; fields?: string[] } = {},
+) {
+  const filters = [ids.length === 1 ? fieldFilter("entryId", "EQUAL", { stringValue: ids[0] })
+    : fieldFilter("entryId", "IN", { arrayValue: { values: ids.map((stringValue) => ({ stringValue })) } })];
+  // Firestore indexes only the first 1,500 bytes. Callers compare full URLs.
+  if (url && new TextEncoder().encode(url).length <= 1500) filters.push(fieldFilter("url", "EQUAL", { stringValue: url }));
+  return runVocabularyQuery({
+    from: [{ collectionId: VOCABULARY_EXAMPLES }],
+    where: andFilters(filters),
+    ...(fields ? { select: { fields: fields.map((fieldPath) => ({ fieldPath })) } } : {}),
+    ...(limit ? { limit } : {}),
+  }, owner);
 }
 
 function translationCacheKey(source: string, target: string, text: string) {
@@ -229,11 +388,11 @@ async function translate(text: string, source: string, target: string) {
   return result;
 }
 
-const wordInfoCache = new Map<string, WordInfo>();
+const termInfoCache = new Map<string, TermInfo>();
 
-async function getWordInfo(word: string): Promise<WordInfo> {
-  const key = word.toLowerCase();
-  const cached = wordInfoCache.get(key);
+async function getTermInfo(term: string): Promise<TermInfo> {
+  const key = term.toLowerCase();
+  const cached = termInfoCache.get(key);
   if (cached !== undefined) return cached;
   try {
     const res = await fetch("https://api.dictionaryapi.dev/api/v2/entries/en/" + encodeURIComponent(key));
@@ -254,12 +413,12 @@ async function getWordInfo(word: string): Promise<WordInfo> {
       "";
     const audio = (entry.phonetics || []).find((item) => item.audio)?.audio || "";
     const info = { pronunciation, audio, meanings };
-    if (wordInfoCache.size >= 600) wordInfoCache.delete(wordInfoCache.keys().next().value!);
-    wordInfoCache.set(key, info);
+    if (termInfoCache.size >= 600) termInfoCache.delete(termInfoCache.keys().next().value!);
+    termInfoCache.set(key, info);
     return info;
   } catch (e) {
     const info = { pronunciation: "", audio: "", meanings: [] };
-    wordInfoCache.set(key, info);
+    termInfoCache.set(key, info);
     return info;
   }
 }
@@ -283,13 +442,19 @@ chrome.tabs.onUpdated.addListener((id, info) => {
   if (info.status === "loading") clearTab(id);
 });
 
-async function saveVocabularyTerm(msg: BackgroundRequest<"saveVocabularyTerm">, sender: chrome.runtime.MessageSender) {
-  const word = String(msg.word || "").trim();
-  if (!word || word.length > 100) throw new Error("Term must be 1–100 characters.");
+function requiredTranslation(value: unknown) {
+  const translation = typeof value === "string" ? value.trim() : "";
+  if (!translation) throw new Error("Translation is required.");
+  return translation.slice(0, 500);
+}
+
+async function saveVocabularyTerm(msg: BackgroundRequest<"saveVocabularyTerm">, sender: chrome.runtime.MessageSender): Promise<VocabularyMatch> {
+  const term = String(msg.term || "").trim();
+  if (!term || term.length > 100) throw new Error("Term must be 1–100 characters.");
+  const translation = requiredTranslation(msg.translation);
   const sourceLanguage = isMyMemoryLanguage(msg.sourceLanguage) ? msg.sourceLanguage : "en";
-  const { auth } = await firebaseToken();
-  const id = vocabularyDocumentId(word, sourceLanguage);
-  const existing = (await listVocabularyDocuments()).find((entry) => entry.id === id);
+  const owner = await vocabularyOwner();
+  const lookupKey = vocabularyLookupKey(term, sourceLanguage);
   const url = (sender.tab && sender.tab.url) || msg.pageUrl || "";
   let normalizedUrl;
   try {
@@ -298,114 +463,250 @@ async function saveVocabularyTerm(msg: BackgroundRequest<"saveVocabularyTerm">, 
   } catch { throw new Error("Source page must use a valid HTTP or HTTPS address."); }
   const seconds = Number(msg.videoTimeSeconds);
   const currentTime = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
-  const matching = (existing?.occurrences || []).find((occurrence) => occurrence.url === normalizedUrl.href && Math.abs(occurrence.videoTimeSeconds - currentTime) < 1);
-  if (matching) return { alreadySaved: true, id, occurrenceId: matching.id };
-  const occurrence = {
+  const example = {
     id: crypto.randomUUID(),
-    translation: String(msg.translation || "").trim().slice(0, 500),
+    translation,
     context: String(msg.context || "").trim().slice(0, 1000),
     pageTitle: String((sender.tab && sender.tab.title) || msg.pageTitle || "").trim().slice(0, 300),
     url: normalizedUrl.href,
     videoTimeSeconds: currentTime,
-    savedAtUtc: new Date().toISOString(),
   };
-  const entry: VocabularyEntry = existing || { id, userId: auth.uid, word, sourceLanguage, occurrences: [], lastSavedAtUtc: occurrence.savedAtUtc };
-  entry.occurrences = [occurrence, ...(entry.occurrences || [])];
-  entry.lastSavedAtUtc = occurrence.savedAtUtc;
-  await writeVocabulary(entry);
-  return { alreadySaved: false, id, occurrenceId: occurrence.id };
+  if (example.url.length > 2048) throw new Error("Source page URL must be at most 2048 characters.");
+  for (let attempt = 0; ; attempt++) {
+    const keyDocument = await readVocabularyDocument(VOCABULARY_KEYS, lookupKey, owner);
+    const existing = keyDocument ? await readVocabulary(firestoreText(keyDocument, "entryId"), owner) : null;
+    const id = existing?.entry.id || crypto.randomUUID();
+    const documents = existing ? await queryExampleDocuments(owner, [id], { url: example.url }) : [];
+    const matching = documents.map(exampleFromDocument)
+      .find((item) => item.url === example.url && Math.abs(item.videoTimeSeconds - currentTime) < 1);
+    if (matching) return { alreadySaved: true, id, exampleId: matching.id };
+    const termWrite = existing
+      ? updateVocabularyDocument(existing.document, {}, ["updatedAt"])
+      : createVocabularyDocument(`${owner}/${VOCABULARY_TERMS}/${id}`, {
+        term: { stringValue: term },
+        sourceLanguage: { stringValue: sourceLanguage },
+        lookupKey: { stringValue: lookupKey },
+      }, ["createdAt", "updatedAt"]);
+    const exampleFields = {
+      entryId: { stringValue: id },
+      url: { stringValue: example.url },
+      translation: { stringValue: example.translation },
+      context: { stringValue: example.context },
+      pageTitle: { stringValue: example.pageTitle },
+      videoTimeSeconds: { doubleValue: currentTime },
+    };
+    const writes = [
+      termWrite,
+      createVocabularyDocument(`${owner}/${VOCABULARY_EXAMPLES}/${example.id}`, exampleFields, ["savedAt"]),
+    ];
+    if (!existing) writes.push(createVocabularyDocument(`${owner}/${VOCABULARY_KEYS}/${lookupKey}`, {
+      entryId: { stringValue: id },
+    }));
+    try {
+      await commitVocabularyChange(owner, id, writes);
+      return { alreadySaved: false, id, exampleId: example.id };
+    } catch (error) {
+      if (attempt >= 2 || !isVocabularyWriteConflict(error)) throw error;
+    }
+  }
 }
 
-async function findVocabularyOccurrence(msg: BackgroundRequest<"findVocabularyOccurrence">, sender: chrome.runtime.MessageSender): Promise<VocabularyMatch> {
+async function findVocabularyExample(msg: BackgroundRequest<"findVocabularyExample">, sender: chrome.runtime.MessageSender): Promise<VocabularyMatch> {
   const url = (sender.tab && sender.tab.url) || msg.pageUrl;
   try {
-    const id = vocabularyDocumentId(String(msg.word || ""), isMyMemoryLanguage(msg.sourceLanguage) ? msg.sourceLanguage : "en");
-    const entry = (await listVocabularyDocuments()).find((item) => item.id === id);
+    const key = vocabularyLookupKey(String(msg.term || ""), isMyMemoryLanguage(msg.sourceLanguage) ? msg.sourceLanguage : "en");
+    const lookup = await readVocabularyDocument(VOCABULARY_KEYS, key);
+    if (!lookup) return { alreadySaved: false, id: null, exampleId: null };
+    const id = firestoreText(lookup, "entryId");
     const currentTime = Number(msg.videoTimeSeconds);
     const normalizedUrl = new URL(url).href;
-    const occurrence = (entry?.occurrences || []).find((item) => item.url === normalizedUrl && Number.isFinite(currentTime) && Math.abs(item.videoTimeSeconds - Math.max(0, currentTime)) < 1);
-    return { alreadySaved: !!occurrence, id: entry?.id || null, occurrenceId: occurrence?.id || null };
+    const documents = await queryExampleDocuments(documentOwner(lookup), [id], { url: normalizedUrl });
+    const example = documents.map(exampleFromDocument)
+      .find((item) => item.url === normalizedUrl && Math.abs(item.videoTimeSeconds - Math.max(0, currentTime)) < 1);
+    return { alreadySaved: !!example, id, exampleId: example?.id || null };
   } catch (e) {
-    return { alreadySaved: false, id: null, occurrenceId: null, error: e instanceof Error ? e.message : undefined };
+    return { alreadySaved: false, id: null, exampleId: null, error: e instanceof Error ? e.message : undefined };
   }
 }
 
 async function updateVocabularyEntry(id: string, update: BackgroundRequest<"updateVocabulary">["update"]) {
-  const entry = (await listVocabularyDocuments()).find((item) => item.id === id);
-  if (!entry) throw new Error("Vocabulary entry not found.");
-  if (typeof update.word === "string") {
-    const word = update.word.trim();
-    if (!word || word.length > 100) throw new Error("Term must be 1–100 characters.");
-    const newId = vocabularyDocumentId(word, entry.sourceLanguage);
-    if (newId !== id) {
-      if ((await listVocabularyDocuments()).some((item) => item.id === newId)) throw new Error("That vocabulary term already exists.");
-      entry.word = word;
-      entry.id = newId;
-      await writeVocabulary(entry);
-      const { auth } = await firebaseToken();
-      const deleted = await firestoreRequest(`users/${encodeURIComponent(auth.uid)}/vocabulary/${encodeURIComponent(id)}`, { method: "DELETE" });
-      if (!deleted.ok && deleted.status !== 404) throw new Error("Could not remove the old vocabulary record.");
-      return entry;
-    }
-    entry.word = word;
+  const existing = await readVocabulary(id);
+  if (!existing) throw new Error("Vocabulary entry not found.");
+  const { entry, document } = existing;
+  if (typeof update.term !== "string") return entry;
+  const term = update.term.trim();
+  if (!term || term.length > 100) throw new Error("Term must be 1–100 characters.");
+  const lookupKey = vocabularyLookupKey(term, entry.sourceLanguage);
+  const owner = documentOwner(document);
+  const writes = [updateVocabularyDocument(document, {
+    term: { stringValue: term },
+    lookupKey: { stringValue: lookupKey },
+  }, ["updatedAt"])];
+  if (lookupKey !== entry.lookupKey) {
+    writes.push(
+      createVocabularyDocument(`${owner}/${VOCABULARY_KEYS}/${lookupKey}`, {
+        entryId: { stringValue: id },
+      }),
+      { delete: `${owner}/${VOCABULARY_KEYS}/${entry.lookupKey}` },
+    );
   }
-  await writeVocabulary(entry);
-  return entry;
+  try {
+    await commitVocabularyChange(owner, id, writes);
+  } catch (error) {
+    if (error instanceof FirestoreWriteError && error.code === "ALREADY_EXISTS") throw new Error("That vocabulary term already exists.");
+    throw error;
+  }
+  return { ...entry, term, lookupKey };
 }
 
-async function updateOccurrence(id: string, occurrenceId: string, update: OccurrenceUpdate) {
-  const entry = (await listVocabularyDocuments()).find((item) => item.id === id);
-  const occurrence = entry?.occurrences?.find((item) => item.id === occurrenceId);
-  if (!entry || !occurrence) throw new Error("Occurrence not found.");
-  if (typeof update.translation === "string") occurrence.translation = update.translation.trim().slice(0, 500);
-  if (typeof update.context === "string") occurrence.context = update.context.trim().slice(0, 1000);
-  await writeVocabulary(entry);
-  return occurrence;
+async function updateVocabularyExample(id: string, exampleId: string, update: VocabularyExampleUpdate) {
+  const [existing, document] = await Promise.all([
+    readVocabulary(id), readVocabularyDocument(VOCABULARY_EXAMPLES, exampleId),
+  ]);
+  if (!existing || !document || firestoreText(document, "entryId") !== id || documentOwner(document) !== documentOwner(existing.document)) {
+    throw new Error("Example not found.");
+  }
+  const example = exampleFromDocument(document);
+  if (update.translation !== undefined) example.translation = requiredTranslation(update.translation);
+  if (typeof update.context === "string") example.context = update.context.trim().slice(0, 1000);
+  await commitVocabularyChange(documentOwner(document), id, [
+    updateVocabularyDocument(existing.document, {}, ["updatedAt"]),
+    updateVocabularyDocument(document, {
+      translation: { stringValue: example.translation },
+      context: { stringValue: example.context },
+    }),
+  ]);
+  return example;
 }
 
-async function deleteOccurrence(id: string | null, occurrenceId: string) {
-  const entry = (await listVocabularyDocuments()).find((item) => item.id === id);
-  if (!entry) return { removed: false };
-  entry.occurrences = entry.occurrences.filter((item) => item.id !== occurrenceId);
-  if (!entry.occurrences.length) return deleteVocabulary(entry.id);
-  entry.lastSavedAtUtc = entry.occurrences[0].savedAtUtc;
-  await writeVocabulary(entry);
+async function deleteVocabularyExample(id: string | null, exampleId: string) {
+  if (!id) return { removed: false };
+  const [existing, document] = await Promise.all([
+    readVocabulary(id), readVocabularyDocument(VOCABULARY_EXAMPLES, exampleId),
+  ]);
+  if (!existing || !document || firestoreText(document, "entryId") !== id || documentOwner(document) !== documentOwner(existing.document)) {
+    return { removed: false };
+  }
+  const owner = documentOwner(document);
+  const remaining = await queryExampleDocuments(owner, [id], { limit: 2 });
+  const writes = remaining.length > 1
+    ? [updateVocabularyDocument(existing.document, {}, ["updatedAt"])]
+    : removeVocabularyWrites(existing);
+  writes.push({ delete: document.name, currentDocument: { updateTime: document.updateTime } });
+  await commitVocabularyChange(owner, id, writes);
   return { removed: true };
 }
 
+function removeVocabularyWrites({ entry, document }: VocabularyRecord): FirestoreWrite[] {
+  const owner = documentOwner(document);
+  return [
+    { delete: document.name, currentDocument: { updateTime: document.updateTime } },
+    { delete: `${owner}/${VOCABULARY_KEYS}/${entry.lookupKey}` },
+  ];
+}
+
 async function deleteVocabulary(id: string) {
-  const { auth } = await firebaseToken();
-  const response = await firestoreRequest(`users/${encodeURIComponent(auth.uid)}/vocabulary/${encodeURIComponent(id)}`, { method: "DELETE" });
-  if (!response.ok && response.status !== 404) {
-    const data = await response.json().catch(() => ({}));
-    throw new Error(data.error?.message || "Could not delete vocabulary entry.");
-  }
-  return { removed: response.status !== 404 };
+  const existing = await readVocabulary(id);
+  if (!existing) return { removed: false };
+  await commitVocabularyChange(documentOwner(existing.document), id, removeVocabularyWrites(existing));
+  return { removed: true };
+}
+
+async function vocabularyIndexKey(text: string) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+  return btoa(String.fromCharCode(...digest)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function listVocabularyPageTitles(sourceLanguage: string, cursor: VocabularyCursor | null): Promise<VocabularyPageTitles> {
+  const language = isMyMemoryLanguage(sourceLanguage) ? sourceLanguage : "en";
+  const owner = await vocabularyOwner();
+  await finishPendingVocabularyIndex(owner);
+  const pageSize = 100;
+  const documents = await runVocabularyQuery({
+    from: [{ collectionId: VOCABULARY_PAGE_TITLES }],
+    where: fieldFilter("sourceLanguage", "EQUAL", { stringValue: language }),
+    orderBy: ["sortTitle", "__name__"].map((fieldPath) => ({ field: { fieldPath }, direction: "ASCENDING" })),
+    select: { fields: [{ fieldPath: "pageTitle" }, { fieldPath: "sortTitle" }] },
+    limit: pageSize + 1,
+    ...(cursor ? { startAt: { values: cursor, before: false } } : {}),
+  }, owner);
+  const page = documents.slice(0, pageSize);
+  const last = page[page.length - 1];
+  return {
+    items: page.map((doc) => firestoreText(doc, "pageTitle")),
+    nextCursor: documents.length > pageSize
+      ? [{ stringValue: firestoreText(last, "sortTitle") }, { referenceValue: last.name }]
+      : null,
+  };
 }
 
 async function queryVocabulary(params: VocabularyQuery): Promise<VocabularyPage> {
-  const all = await listVocabularyDocuments();
   const language = isMyMemoryLanguage(params.sourceLanguage) ? params.sourceLanguage : "en";
-  const term = (params.search || "").toLocaleLowerCase();
-  const pageTitle = (params.pageTitle || "").toLocaleLowerCase();
-  const filtered = all.filter((entry) => entry.sourceLanguage === language &&
-    (!term || entry.word.toLocaleLowerCase().includes(term) || entry.occurrences.some((item) => (item.translation || "").toLocaleLowerCase().includes(term))) &&
-    (!pageTitle || entry.occurrences.some((item) => (item.pageTitle || "").toLocaleLowerCase() === pageTitle)));
-  const items = filtered.map((entry): VocabularyListItem => {
-    entry.occurrences.sort((a, b) => Date.parse(b.savedAtUtc) - Date.parse(a.savedAtUtc));
-    const latestOccurrence = entry.occurrences[0] || null;
-    return {
-      ...entry,
-      occurrenceCount: entry.occurrences.length,
-      latestOccurrence,
-      lastSavedAtUtc: latestOccurrence?.savedAtUtc || entry.lastSavedAtUtc,
-    };
+  const term = normalizeVocabularySearch(params.search || "");
+  const pageTitle = normalizeVocabularySearch(params.pageTitle || "");
+  const sort = params.sort === "term" || params.sort === "translation" ? params.sort : "createdAt";
+  const direction = params.direction === "asc" ? "ASCENDING" : "DESCENDING";
+  const [scope, prefix] = await Promise.all([vocabularyIndexKey(language + ":" + pageTitle), vocabularyIndexKey(term)]);
+  const pageSize = 50;
+  const structuredQuery: FirestoreQuery = {
+    from: [{ collectionId: VOCABULARY_INDEX }],
+    where: andFilters([
+      fieldFilter("scope", "EQUAL", { stringValue: scope }),
+      fieldFilter("prefixes", "ARRAY_CONTAINS", { stringValue: prefix }),
+    ]),
+    select: { fields: ["entryId", sort].map((fieldPath) => ({ fieldPath })) },
+    orderBy: [sort, "__name__"].map((fieldPath) => ({ field: { fieldPath }, direction })),
+    limit: pageSize + 1,
+  };
+  if (params.cursor) structuredQuery.startAt = { values: params.cursor, before: false };
+  const owner = await vocabularyOwner();
+  await finishPendingVocabularyIndex(owner);
+  const documents = await runVocabularyQuery(structuredQuery, owner);
+  const page = documents.slice(0, pageSize);
+  if (!page.length) return { items: [], nextCursor: null };
+
+  const entryIds = page.map((document) => firestoreText(document, "entryId"));
+  const ownerPath = documentOwner(page[0]);
+  const entries = await firestoreRequest((uid, root) => {
+    if (ownerPath !== `${root}/users/${decodeURIComponent(uid)}`) {
+      throw new Error("The signed-in Firebase account changed.");
+    }
+    return ":batchGet";
+  }, {
+    method: "POST",
+    body: JSON.stringify({ documents: entryIds.map((id) => `${ownerPath}/${VOCABULARY_TERMS}/${id}`) }),
   });
-  items.sort((a, b) => Date.parse(b.lastSavedAtUtc) - Date.parse(a.lastSavedAtUtc));
-  const pageSize = Math.min(100, Math.max(1, Number(params.pageSize) || 50));
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const currentPage = Math.min(totalPages, Math.max(1, Number(params.page) || 1));
-  return { items: items.slice((currentPage - 1) * pageSize, currentPage * pageSize), page: currentPage, pageSize, totalCount: filtered.length, totalPages };
+  const records = await readFirestoreResponse<{ found?: FirestoreDocument }[]>(entries, "Could not load vocabulary entries from Firestore.");
+  const byId = new Map<string, VocabularyListItem>();
+  for (const { found } of records) {
+    if (!found) continue; // A term may have just been deleted while its index is updating.
+    const entry = entryFromDocument(found);
+    byId.set(entry.id, { ...entry, examples: [], exampleCount: 0, latestExample: null, lastSavedAtUtc: entry.createdAtUtc });
+  }
+  const foundIds = [...byId.keys()];
+  const chunks: string[][] = [];
+  for (let offset = 0; offset < foundIds.length; offset += 30) chunks.push(foundIds.slice(offset, offset + 30));
+  const examplePages = await Promise.all(chunks.map((ids) => queryExampleDocuments(ownerPath, ids)));
+  for (const document of examplePages.flat()) {
+    const example = exampleFromDocument(document);
+    byId.get(example.entryId)?.examples.push(example);
+  }
+  for (const entry of byId.values()) {
+    entry.examples.sort(compareVocabularyExamples);
+    entry.exampleCount = entry.examples.length;
+    entry.latestExample = entry.examples[0] || null;
+    entry.lastSavedAtUtc = entry.latestExample?.savedAtUtc || entry.createdAtUtc;
+  }
+  const items = entryIds.flatMap((id) => {
+    const item = byId.get(id);
+    return item ? [item] : [];
+  });
+  const last = page[page.length - 1];
+  const nextCursor: VocabularyCursor | null = documents.length > pageSize ? [
+    sort === "createdAt" ? { timestampValue: firestoreText(last, sort, "timestampValue") } : { stringValue: firestoreText(last, sort) },
+    { referenceValue: last.name },
+  ] : null;
+  return { items, nextCursor };
 }
 
 chrome.runtime.onMessage.addListener((msg: BackgroundRequest | (SubtitleReport & { type: "subsReport" }) | null, sender, sendResponse) => {
@@ -428,7 +729,7 @@ chrome.runtime.onMessage.addListener((msg: BackgroundRequest | (SubtitleReport &
     const target = isMyMemoryLanguage(msg.target) ? msg.target : "uk";
     job = translate(msg.text, source, target).then((result) => ({ result }));
   }
-  else if (msg.type === "wordInfo") job = getWordInfo(msg.word).then((info) => ({ info }));
+  else if (msg.type === "termInfo") job = getTermInfo(msg.term).then((info) => ({ info }));
   else if (msg.type === "firebaseSignIn") job = firebaseSignIn(msg.googleIdToken);
   else if (msg.type === "firebaseOAuthConfig") job = Promise.resolve({ googleClientId: FIREBASE_CONFIG.googleClientId, useEmulators: !!FIREBASE_CONFIG.useEmulators });
   else if (msg.type === "firebaseLocalSignIn") job = firebaseLocalSignIn(msg.email, msg.password, !!msg.createAccount);
@@ -438,20 +739,19 @@ chrome.runtime.onMessage.addListener((msg: BackgroundRequest | (SubtitleReport &
     return { user: auth ? { uid: auth.uid, email: auth.email } : null };
   });
   else if (msg.type === "listVocabulary") job = queryVocabulary(msg.params || {});
-  else if (msg.type === "listVocabularyPageTitles") job = listVocabularyDocuments().then((items) => ({ items: [...new Set(items.filter((entry) => entry.sourceLanguage === msg.sourceLanguage).flatMap((entry) => entry.occurrences.map((item) => item.pageTitle).filter(Boolean)))].sort((a, b) => a.localeCompare(b)) }));
+  else if (msg.type === "listVocabularyPageTitles") job = listVocabularyPageTitles(msg.sourceLanguage, msg.cursor);
   else if (msg.type === "updateVocabulary") job = updateVocabularyEntry(msg.id, msg.update).then((entry) => ({ entry }));
-  else if (msg.type === "updateOccurrence") job = updateOccurrence(msg.id, msg.occurrenceId, msg.update).then((occurrence) => ({ occurrence }));
-  else if (msg.type === "deleteOccurrence") job = deleteOccurrence(msg.id, msg.occurrenceId);
+  else if (msg.type === "updateVocabularyExample") job = updateVocabularyExample(msg.entryId, msg.exampleId, msg.update).then((example) => ({ example }));
+  else if (msg.type === "deleteVocabularyExample") job = deleteVocabularyExample(msg.entryId, msg.exampleId);
   else if (msg.type === "deleteVocabulary") job = deleteVocabulary(msg.id);
-  else if (msg.type === "findVocabularyOccurrence") job = findVocabularyOccurrence(msg, sender).then((result) => result);
+  else if (msg.type === "findVocabularyExample") job = findVocabularyExample(msg, sender).then((result) => result);
   else if (msg.type === "openVocabulary") {
-    const url = chrome.runtime.getURL("saved.html") + "?search=" + encodeURIComponent(msg.word || "") +
+    const url = chrome.runtime.getURL("saved.html") + "?search=" + encodeURIComponent(msg.term || "") +
       "&sourceLanguage=" + encodeURIComponent(msg.sourceLanguage || "en");
     chrome.tabs.create({ url });
     sendResponse({ ok: true });
     return;
   }
-  else if (msg.type === "deleteVocabularyOccurrence") job = deleteOccurrence(msg.entryId, msg.occurrenceId);
   else if (msg.type === "saveVocabularyTerm") job = saveVocabularyTerm(msg, sender);
   else if (msg.type === "fetchText") job = fetchText(msg.url).then((text) => ({ text }));
   else return;

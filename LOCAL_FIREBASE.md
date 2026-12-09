@@ -7,7 +7,7 @@ with the local Auth emulator; Firestore data stays local.
 
 ## Prerequisites
 
-- Node.js 18 or later
+- Node.js 22
 - Java JDK 21 (recommended for the current Firestore emulator)
 - Chrome or another Chromium browser
 
@@ -28,8 +28,8 @@ From the repository root, run:
 start-local-firebase.cmd
 ```
 
-This starts the Auth emulator on `127.0.0.1:9099`, Firestore on `127.0.0.1:8080`, and the Emulator
-UI on `127.0.0.1:4000`. The Firestore emulator loads the same owner-only rules used by the app from
+The launcher starts the Auth emulator on `127.0.0.1:9099`, Firestore on `127.0.0.1:8080`,
+and the Emulator UI on `127.0.0.1:4000`. The Firestore emulator loads the same owner-only rules used by the app from
 `firestore.rules` at the repository root. On shutdown, the script exports local accounts and data to the
 git-ignored `.firebase-emulator-data` folder and imports them on the next run.
 
@@ -62,7 +62,8 @@ create a second test user to check per-user isolation: each account should see o
 saved while signed into that account.
 
 Open `http://127.0.0.1:4000` to inspect Auth users, Firestore documents, and rule evaluation traces.
-Vocabulary records appear under `users/{uid}/vocabulary/{entryId}`. Stop the emulators with Ctrl+C;
+Chrome terms appear under `users/{uid}/vocabularyTerms/{entryId}`. Their subtitle examples
+are in the sibling `vocabularyExamples` collection. Stop the emulators with Ctrl+C;
 the script exports state for the next run.
 
 Subtitle translation still uses MyMemory over the network. The local emulator setup applies to

@@ -8,7 +8,7 @@ set "RESULT=0"
 
 where firebase >nul 2>nul
 if errorlevel 1 (
-  echo Firebase CLI not found. Install Node.js 18+ and run: npm install -g firebase-tools
+  echo Firebase CLI not found. Install Node.js 22 and run: npm install -g firebase-tools
   set "RESULT=1"
   goto :finish
 )

@@ -42,7 +42,7 @@
   .auth-hidden { display: none !important; }
   .eyebrow { margin: 0 0 4px; color: var(--accent); font-size: 11px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; }
   h1 { margin: 0; font-size: 28px; letter-spacing: -0.7px; }
-  .bar { display: flex; gap: 12px; align-items: center; margin: 0 0 16px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 0 0 16px; }
   input[type="search"] {
     width: min(360px, 100%);
     height: 42px;
@@ -55,9 +55,9 @@
   }
   input[type="search"]:focus { border-color: rgba(167, 139, 250, 0.65); box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.1); }
   #count { color: var(--muted); font-size: 13px; }
-  #pageTitleFilter { min-width: 180px; height: 42px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; color: var(--text); background: var(--surface-2); }
-  .categories { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; }
-  #languageFilter { min-width: 180px; height: 38px; padding: 0 10px; border: 1px solid var(--border); border-radius: 9px; color: var(--text); background: var(--surface-2); }
+  #pageTitleFilter { min-width: 180px; max-width: min(360px, 100%); height: 42px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; color: var(--text); background: var(--surface-2); }
+  .categories { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; }
+  #languageFilter, #sortOrder { min-width: 180px; height: 38px; padding: 0 10px; border: 1px solid var(--border); border-radius: 9px; color: var(--text); background: var(--surface-2); }
   .category-btn { border-color: var(--border); color: var(--muted); background: transparent; }
   .category-btn.active { border-color: rgba(167, 139, 250, 0.45); color: #ddd6fe; background: rgba(109, 76, 190, 0.24); }
   .pagination { display: flex; justify-content: center; align-items: center; gap: 12px; margin: 14px 0 0; color: var(--muted); font-size: 13px; }
@@ -70,15 +70,15 @@
   tbody tr { transition: 120ms ease; }
   tbody tr:hover { background: rgba(255, 255, 255, 0.025); }
   tbody tr:last-child td { border-bottom: 0; }
-  td.word { color: #ede9fe; font-size: 15px; font-weight: 750; }
+  td.term { color: #ede9fe; font-size: 15px; font-weight: 750; }
   td.small { color: var(--muted); font-size: 12px; white-space: nowrap; }
   td.page-cell { font-size: 11px; }
   td.context-cell { min-width: 180px; max-width: 300px; color: #cbd5e1; font-size: 12px; }
-  .occurrence-row > td { padding: 8px 18px 16px; background: rgba(15, 23, 42, .65); }
-  .occurrence-table { border: 1px solid var(--border); border-radius: 9px; overflow: hidden; font-size: 12px; }
-  .occurrence-table th, .occurrence-table td { padding: 9px 10px; }
-  .occurrence-table th { background: rgba(255,255,255,.025); }
-  .occurrence-table tr:last-child td { border-bottom: 0; }
+  .example-row > td { padding: 8px 18px 16px; background: rgba(15, 23, 42, .65); }
+  .example-table { border: 1px solid var(--border); border-radius: 9px; overflow: hidden; font-size: 12px; }
+  .example-table th, .example-table td { padding: 9px 10px; }
+  .example-table th { background: rgba(255,255,255,.025); }
+  .example-table tr:last-child td { border-bottom: 0; }
   a { color: #c4b5fd; text-decoration: none; word-break: break-all; }
   a:hover { color: #ddd6fe; text-decoration: underline; }
   button {
@@ -104,7 +104,7 @@
   button.delete-btn { border-color: rgba(248, 113, 113, .2); color: #fda4af; background: rgba(127, 29, 29, .12); }
   button.delete-btn:hover { border-color: rgba(248, 113, 113, .45); background: rgba(127, 29, 29, .28); }
   button.edit-btn:hover, button.details-btn:hover, button.save-btn:hover { background: rgba(109, 76, 190, 0.35); }
-  button.occurrence-toggle { width: 32px; padding: 0; color: #ddd6fe; font-size: 19px; line-height: 1; }
+  button.example-toggle { width: 32px; padding: 0; color: #ddd6fe; font-size: 19px; line-height: 1; }
   button.cancel-btn { border-color: var(--border); color: var(--muted); background: transparent; }
   td input.edit-field, td textarea.edit-field {
     width: 100%; min-width: 90px; height: 36px; padding: 0 9px;
@@ -164,31 +164,40 @@
     </section>
     <div id="libraryContent" class="auth-hidden">
     <div class="bar">
-      <input id="search" type="search" placeholder="Search your vocabulary…">
+      <input id="search" type="search" aria-label="Search by the start of a term or translation" placeholder="Term or translation starts with…">
       <select id="pageTitleFilter" aria-label="Filter by page title">
         <option value="">All page titles</option>
       </select>
-      <span id="count"></span>
+      <span id="count" aria-live="polite"></span>
     </div>
     <div class="categories">
       <label for="languageFilter">Term language</label>
       <select id="languageFilter" aria-label="Filter by term language"></select>
+      <label for="sortOrder">Sort by</label>
+      <select id="sortOrder">
+        <option value="createdAt-desc">Created date (newest first)</option>
+        <option value="createdAt-asc">Created date (oldest first)</option>
+        <option value="term-asc">Term (A–Z)</option>
+        <option value="term-desc">Term (Z–A)</option>
+        <option value="translation-asc">Translation (A–Z)</option>
+        <option value="translation-desc">Translation (Z–A)</option>
+      </select>
     </div>
     <div id="msg"></div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th></th><th>Term</th><th>Translation</th><th>Subtitle context</th><th>Page</th><th>Video time</th><th>Added</th><th>Actions</th></tr></thead>
+        <thead><tr><th></th><th>Term</th><th>Translation</th><th>Subtitle context</th><th>Page</th><th>Video time</th><th>Created</th><th>Actions</th></tr></thead>
         <tbody id="rows"></tbody>
       </table>
     </div>
     <div class="pagination">
-      <button id="previousPage" type="button">Previous</button>
-      <span id="pageLabel">Page 1 of 1</span>
-      <button id="nextPage" type="button">Next</button>
+      <button id="previousPage" type="button" disabled>Previous</button>
+      <span id="pageLabel">Page 1</span>
+      <button id="nextPage" type="button" disabled>Next</button>
     </div>
     </div>
   </main>
-  <dialog id="detailsDialog" aria-labelledby="detailsWord">
+  <dialog id="detailsDialog" aria-labelledby="detailsTerm">
     <div class="detail-content" id="detailsContent"></div>
   </dialog>
   <script src="languages.js"></script>
