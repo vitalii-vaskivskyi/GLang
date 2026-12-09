@@ -36,6 +36,9 @@ dist/
 build/
 coverage/
 /ChromeExtension/local-build/
+/MobileApp/android/
+/MobileApp/ios/
+/MobileApp/credentials.json
 /.firebase-emulator-data/
 
 # Package managers
@@ -93,4 +96,6 @@ Desktop.ini
 *.p12
 *.pem
 *.key
+*.jks
+*.keystore
 secrets.json

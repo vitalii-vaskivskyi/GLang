@@ -30,7 +30,7 @@ start-local-firebase.cmd
 
 This starts the Auth emulator on `127.0.0.1:9099`, Firestore on `127.0.0.1:8080`, and the Emulator
 UI on `127.0.0.1:4000`. The Firestore emulator loads the same owner-only rules used by the app from
-`ChromeExtension/firestore.rules`. On shutdown, the script exports local accounts and data to the
+`firestore.rules` at the repository root. On shutdown, the script exports local accounts and data to the
 git-ignored `.firebase-emulator-data` folder and imports them on the next run.
 
 ## Build and load the local extension
@@ -44,7 +44,7 @@ ChromeExtension\build-local.cmd
 In Chrome, open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and
 select `ChromeExtension/local-build`. This build has an emulator-only configuration and a local
 email/password test-account form. The production extension and `glang.zip` keep their normal Firebase
-configuration.
+configuration. Both builds read their Firebase settings from the repository root.
 
 To regenerate the production package, run `ChromeExtension\build-prod.cmd` from the repository root.
 It writes `ChromeExtension\glang.zip` and excludes the local emulator config and build.

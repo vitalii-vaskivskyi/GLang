@@ -7,7 +7,7 @@ set "TEMP=%~dp0glang-prod.tmp.zip"
 
 if exist "%TEMP%" del /q "%TEMP%"
 
-tar -a -c -f "%TEMP%" -C "%SOURCE%" icons background.js content.css content.js firebase-config.js FIREBASE.md firestore.rules inject.js manifest.json popup.html popup.js saved.html saved.js languages.js
+tar -a -c -f "%TEMP%" -C "%SOURCE%" icons background.js content.css content.js FIREBASE.md firebase-config.js inject.js manifest.json popup.html popup.js saved.html saved.js -C "%~dp0.." firestore.rules languages.js
 if errorlevel 1 goto :failed
 
 move /Y "%TEMP%" "%OUTPUT%" >nul

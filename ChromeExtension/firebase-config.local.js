@@ -1,4 +1,4 @@
-// Used only by build-local.ps1. This demo project ID and API key stay on localhost.
+// Shared by the local Chrome extension build and MobileApp's Firebase emulator mode.
 const FIREBASE_CONFIG = Object.freeze({
   projectId: "demo-glang-local",
   apiKey: "fake-api-key",

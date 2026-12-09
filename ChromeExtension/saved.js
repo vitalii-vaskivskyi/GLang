@@ -135,11 +135,13 @@ function toggleOccurrences(word, row) {
     const itemRow = document.createElement("tr");
     const sourceCell = document.createElement("td");
     sourceCell.className = "page-cell";
-    const source = document.createElement("a");
-    source.href = linkWithTime(occurrence.url, occurrence.videoTimeSeconds);
-    source.target = "_blank";
-    source.rel = "noreferrer";
-    source.textContent = occurrence.pageTitle || occurrence.url;
+    const source = document.createElement(occurrence.url ? "a" : "span");
+    if (occurrence.url) {
+      source.href = linkWithTime(occurrence.url, occurrence.videoTimeSeconds);
+      source.target = "_blank";
+      source.rel = "noreferrer";
+    }
+    source.textContent = occurrence.pageTitle || occurrence.url || "";
     sourceCell.append(source);
     const translationCell = cell(occurrence.translation || "");
     const contextCell = cell(occurrence.context || "", "context-cell");
@@ -236,7 +238,7 @@ function showDetails(word) {
       anchor.textContent = value;
       fieldValue.append(anchor);
     } else {
-      fieldValue.textContent = value || "—";
+      fieldValue.textContent = value || "";
     }
     field.append(fieldLabel, fieldValue);
     grid.append(field);
@@ -249,7 +251,7 @@ function showDetails(word) {
   if (word.occurrenceCount <= 1) {
     addField("Subtitle context", latest.context, true);
     addField("Video time", fmtTime(latest.videoTimeSeconds || 0));
-    addField("Source page", latest.pageTitle || "Untitled", true);
+    addField("Source page", latest.pageTitle || "", true);
   }
   if (word.occurrenceCount <= 1) addField("Source URL", latest.url, true, true);
   if (word.occurrenceCount > 1) addField("Occurrences", String(word.occurrenceCount), true);
@@ -261,11 +263,14 @@ function showDetails(word) {
   for (const occurrence of word.occurrences || []) {
       const item = document.createElement("div");
       item.className = "detail-field wide";
-      const source = document.createElement("a");
-      source.href = linkWithTime(occurrence.url, occurrence.videoTimeSeconds);
-      source.target = "_blank";
-      source.rel = "noreferrer";
-      source.textContent = `${occurrence.pageTitle || "Untitled"} · ${fmtTime(occurrence.videoTimeSeconds)}`;
+      const source = document.createElement(occurrence.url ? "a" : "span");
+      if (occurrence.url) {
+        source.href = linkWithTime(occurrence.url, occurrence.videoTimeSeconds);
+        source.target = "_blank";
+        source.rel = "noreferrer";
+      }
+      source.textContent = [occurrence.pageTitle, occurrence.url || occurrence.videoTimeSeconds ? fmtTime(occurrence.videoTimeSeconds) : ""]
+        .filter(Boolean).join(" · ");
       const context = document.createElement("p");
       context.textContent = [occurrence.translation, occurrence.context].filter(Boolean).join(" — ");
       const actions = document.createElement("div");
@@ -430,9 +435,11 @@ async function load() {
     const page = document.createElement("td");
     page.className = "page-cell";
     const a = document.createElement("a");
-    a.href = linkWithTime(latest.url || "", latest.videoTimeSeconds || 0);
-    a.target = "_blank";
-    a.rel = "noreferrer";
+    if (latest.url) {
+      a.href = linkWithTime(latest.url, latest.videoTimeSeconds || 0);
+      a.target = "_blank";
+      a.rel = "noreferrer";
+    }
     a.textContent = w.occurrenceCount > 1 ? "" : latest.pageTitle || (latest.url || "").replace(/^https?:\/\//, "");
     a.title = latest.url || "";
     page.append(a);

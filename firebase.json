@@ -1,6 +1,6 @@
 {
   "firestore": {
-    "rules": "ChromeExtension/firestore.rules"
+    "rules": "firestore.rules"
   },
   "emulators": {
     "auth": {
