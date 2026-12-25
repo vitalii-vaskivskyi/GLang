@@ -33,8 +33,8 @@ const localSignInButton = document.querySelector<HTMLButtonElement>("button#loca
 const localCreateButton = document.querySelector<HTMLButtonElement>("button#localCreateAccount")!;
 let useFirebaseEmulators = false;
 const requestedLanguage = new URLSearchParams(location.search).get("sourceLanguage");
-if (isMyMemoryLanguage(requestedLanguage)) selectedLanguage = requestedLanguage;
-populateMyMemoryLanguageSelect(languageFilter, selectedLanguage);
+if (isVocabularyLanguage(requestedLanguage)) selectedLanguage = requestedLanguage;
+populateLanguageSelect(languageFilter, selectedLanguage);
 selectedLanguage = languageFilter.value;
 
 function bg<K extends keyof BackgroundMessages>(message: { type: K } & BackgroundRequest<K>) {
@@ -258,7 +258,7 @@ function showDetails(entry: VocabularyListItem) {
   const latest = entry.latestExample;
   const translations = [...new Set((entry.examples || []).map((example) => example.translation).filter(Boolean))].join(", ");
   addField("Translation", translations);
-  addField("Term language", myMemoryLanguageName(entry.sourceLanguage));
+  addField("Term language", languageName(entry.sourceLanguage));
   if (entry.exampleCount <= 1) {
     addField("Subtitle context", latest?.context, true);
     addField("Video time", fmtTime(latest?.videoTimeSeconds || 0));
@@ -557,7 +557,7 @@ if (initialSearch) {
 function scheduleFilter() {
   resetPaging();
   clearTimeout(timer);
-  timer = setTimeout(load, 250);
+  timer = window.setTimeout(load, 250);
 }
 search.addEventListener("input", scheduleFilter);
 pageTitleFilter.addEventListener("change", () => {

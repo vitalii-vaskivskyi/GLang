@@ -45,7 +45,7 @@ module.exports = ({ config }) => {
         privacyPolicyUrl,
         emulators,
         emulatorHost: process.env.EXPO_PUBLIC_FIREBASE_EMULATOR_HOST?.trim(),
-        languages: configConstant(path.join(__dirname, ".."), "languages.js", "MYMEMORY_LANGUAGES"),
+        languages: configConstant(path.join(__dirname, ".."), "languages.js", "VOCABULARY_LANGUAGES"),
       },
     },
   };

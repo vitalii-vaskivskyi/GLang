@@ -66,7 +66,7 @@ Chrome terms appear under `users/{uid}/vocabularyTerms/{entryId}`. Their subtitl
 are in the sibling `vocabularyExamples` collection. Stop the emulators with Ctrl+C;
 the script exports state for the next run.
 
-Subtitle translation still uses MyMemory over the network. The local emulator setup applies to
+Subtitle and popup translations use MyMemory over the network. The emulator setup applies to
 Firebase Authentication and Firestore.
 
 ## References

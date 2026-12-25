@@ -4,6 +4,7 @@ interface SubtitleCue {
   text: string;
 }
 
+
 interface SubtitleCandidate {
   id: string;
   url: string;
@@ -39,12 +40,12 @@ interface YoutubeCaptions {
   let pausedByUs = false;
   let shownKey = "";
   let noticeUntil = 0;
-  let lastTranslationFailureAt = 0;
+  let viewerPaused = false;
+  let pausedCueRequest: { key: string } | null = null;
 
   // Subtitle sources, in priority order: manual file > YouTube > <track>/TextTrack > intercepted file
   const src: Record<"manual" | "yt" | "track" | "url", SubtitleCue[] | null> = { manual: null, yt: null, track: null, url: null };
   let activeCues: SubtitleCue[] | null = null;
-  let lastPreloadIndex = -1;
 
   const seenUrls = new Set<string>();
   let ytLoadedKey: string | null = null;
@@ -53,33 +54,27 @@ interface YoutubeCaptions {
   let ccTriedForVideo: string | null = null;
   const trackSigs = new WeakMap<TextTrack, { len: number; cues: SubtitleCue[] }>();
 
-  const trByText = new Map<string, string>();
-  const inflight = new Map<string, Promise<string>>();
-  const recentFail = new Map<string, number>();
 
   chrome.storage.sync.get(DEFAULTS, (s) => {
-    if (!isMyMemoryLanguage(s.source)) {
+    if (!isVocabularyLanguage(s.source)) {
       s.source = "en";
       chrome.storage.sync.set({ source: "en" });
     }
-    if (!isMyMemoryLanguage(s.target)) {
+    if (!isVocabularyLanguage(s.target)) {
       s.target = "uk";
       chrome.storage.sync.set({ target: "uk" });
     }
     settings = { ...DEFAULTS, ...s };
     applySettings();
   });
-  chrome.storage.onChanged.addListener((changes) => {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "sync") return;
     for (const k in changes) Object.assign(settings, { [k]: changes[k].newValue });
     applySettings();
     shownKey = "";
-    if ("source" in changes || "target" in changes) {
-      trByText.clear();
-      recentFail.clear();
-      startPreload();
-    } else if ("showTranslation" in changes && settings.showTranslation) {
-      startPreload();
-    }
+    clearPausedTranslation();
+    dismissTip();
+    update();
   });
 
   /* ---------------- messaging / translation ---------------- */
@@ -88,8 +83,7 @@ interface YoutubeCaptions {
     return new Promise<BackgroundReply<K>>((resolve) => {
       try {
         chrome.runtime.sendMessage(msg, (resp) => {
-          void chrome.runtime.lastError;
-          resolve(resp || { ok: false });
+          resolve(resp || { ok: false, error: chrome.runtime.lastError?.message });
         });
       } catch (e) {
         resolve({ ok: false });
@@ -97,49 +91,8 @@ interface YoutubeCaptions {
     });
   }
 
-  function translateText(text: string): Promise<string> {
-    const cached = trByText.get(text);
-    if (cached !== undefined) return Promise.resolve(cached);
-    const pending = inflight.get(text);
-    if (pending) return pending;
-    if ((recentFail.get(text) || 0) > Date.now() - 5000) return Promise.resolve("");
-    const p = bg({ type: "translate", text, source: settings.source, target: settings.target }).then((r) => {
-      inflight.delete(text);
-      if (r.ok && r.result) {
-        trByText.set(text, r.result);
-        return r.result;
-      }
-      reportTranslationFailure(r.ok ? undefined : r.error);
-      recentFail.set(text, Date.now());
-      return "";
-    });
-    inflight.set(text, p);
-    return p;
-  }
-
-  // Keep only the current subtitle and three upcoming lines warm in the cache.
-  const PRELOAD_AHEAD = 3;
-
-  function preloadWindow(from: number) {
-    const cues = activeCues;
-    if (!settings.showTranslation || !cues || !cues.length || from < 0 || from === lastPreloadIndex) return;
-    lastPreloadIndex = from;
-    const end = Math.min(cues.length, from + PRELOAD_AHEAD + 1);
-    for (let i = from; i < end; i++) {
-      const text = cues[i].text;
-      if (trByText.has(text) || inflight.has(text) || (recentFail.get(text) || 0) > Date.now() - 5000) continue;
-      void translateText(text);
-    }
-  }
-
-  function startPreload() {
-    lastPreloadIndex = -1;
-    const cues = activeCues;
-    if (!settings.showTranslation || !cues || !cues.length) return;
-    const nowMs = primary ? primary.currentTime * 1000 : 0;
-    let from = cues.findIndex((c) => c.end > nowMs);
-    if (from < 0) from = 0;
-    preloadWindow(from);
+  function translateText(text: string) {
+    return bg({ type: "translate", text, source: settings.source, target: settings.target });
   }
 
   /* ---------------- subtitle parsing ---------------- */
@@ -348,7 +301,7 @@ interface YoutubeCaptions {
     let best = null;
     for (const c of candidates.values()) {
       const sourceCode = settings.source.toLowerCase();
-      const sourceName = myMemoryLanguageName(settings.source).toLowerCase().split(" (")[0];
+      const sourceName = languageName(settings.source).toLowerCase().split(" (")[0];
       const candidateLabel = (c.label + " " + c.url).toLowerCase();
       if (settings.source === "en" ? c.english : candidateLabel.includes(sourceCode) || candidateLabel.includes(sourceName)) best = c;
     }
@@ -444,7 +397,7 @@ interface YoutubeCaptions {
     const label = (t.label || "").toLowerCase();
     const source = settings.source.toLowerCase();
     if (lang === source || lang.startsWith(source + "-") || lang.startsWith(source + "_")) return true;
-    const sourceName = myMemoryLanguageName(settings.source).toLowerCase().split(" (")[0];
+    const sourceName = languageName(settings.source).toLowerCase().split(" (")[0];
     if (sourceName && label.includes(sourceName)) return true;
     if (!lang && !label) return settings.source === "en"; // unknown tracks remain a safe English fallback
     return false;
@@ -482,7 +435,7 @@ interface YoutubeCaptions {
       }
       if (!cues.length) continue;
       const trusted = (t.language || "").toLowerCase().startsWith("en") || /engl/i.test(t.label || "");
-      if (trusted || (settings.source === "en" && isEnglish(cues))) {
+      if (settings.source !== "en" || trusted || isEnglish(cues)) {
         chosen = { t, cues };
         break;
       }
@@ -632,8 +585,8 @@ interface YoutubeCaptions {
     overlay.addEventListener("mouseenter", () => {
       clearTimeout(leaveTimer);
       if (primary && !primary.paused) {
-        primary.pause();
         pausedByUs = true;
+        primary.pause();
       }
     });
     overlay.addEventListener("mouseleave", () => {
@@ -644,17 +597,20 @@ interface YoutubeCaptions {
       suppressWordHover = true;
     });
     window.addEventListener("pointerup", onSubtitlePointerUp, true);
+    window.addEventListener("pointerdown", (event) => {
+      if (event.target instanceof Node && !overlay.contains(event.target)) dismissTip();
+    }, true);
     document.addEventListener("selectionchange", highlightSelectedWords);
     applySettings();
   }
 
   function scheduleOverlayLeave() {
     clearTimeout(leaveTimer);
-    leaveTimer = setTimeout(() => {
+    leaveTimer = window.setTimeout(() => {
       if (suppressWordHover || (overlay && overlay.matches(":hover"))) return;
-      if (primary && pausedByUs) primary.play();
+      if (primary && pausedByUs) void primary.play().catch(() => {});
       pausedByUs = false;
-      tip.style.display = "none";
+      dismissTip();
     }, 250);
   }
 
@@ -695,8 +651,17 @@ interface YoutubeCaptions {
     if (!suppressWordHover) return;
     suppressWordHover = false;
     const phrase = selectedSubtitlePhrase();
-    if (phrase) showWordTip(phrase.anchor, phrase.text, true);
+    if (phrase) void showWordTip(phrase.anchor, phrase.text, true);
     if (overlay && !overlay.matches(":hover")) scheduleOverlayLeave();
+  }
+
+  function dismissTip() {
+    if (tip) tip.style.display = "none";
+  }
+
+  function clearSubtitleSelection() {
+    const selection = window.getSelection();
+    if (enEl && selection?.anchorNode && enEl.contains(selection.anchorNode)) selection.removeAllRanges();
   }
 
   function applySettings() {
@@ -717,7 +682,7 @@ interface YoutubeCaptions {
   }
 
   function renderEnglish(text: string) {
-    if (tip) tip.style.display = "none";
+    dismissTip();
     enEl.textContent = "";
     text.split(/(\s+)/).forEach((part) => {
       if (!part.trim()) {
@@ -729,13 +694,14 @@ interface YoutubeCaptions {
       span.textContent = part;
       span.addEventListener("mouseenter", () => {
         if (suppressWordHover || selectedSubtitlePhrase()) return;
-        showWordTip(span, part);
+        void showWordTip(span, part);
       });
       enEl.append(span);
     });
   }
 
   async function showWordTip(span: Pick<Element, "getBoundingClientRect">, raw: string, phrase = false) {
+    if (!settings.enabled) return;
     const word = raw.replace(/^[^\p{L}\p{N}']+|[^\p{L}\p{N}']+$/gu, "");
     if (!word) return;
 
@@ -751,33 +717,30 @@ interface YoutubeCaptions {
     title.textContent = word;
     const meta = document.createElement("span");
     meta.className = "glang-dict-meta";
-    meta.textContent = "Expand for details";
-    if (phrase) meta.textContent = "Selected phrase";
+    meta.textContent = phrase ? "Selected phrase" : "";
     title.append(meta);
     const speaker = document.createElement("button");
     speaker.type = "button";
     speaker.className = "glang-sound";
     speaker.title = "Listen";
     speaker.textContent = "🔊";
-    const expand = document.createElement("button");
-    expand.type = "button";
-    expand.className = "glang-expand";
-    expand.title = "Show dictionary details";
-    expand.setAttribute("aria-expanded", "false");
-    expand.textContent = "⌄";
-    if (phrase) expand.remove();
-    else header.append(expand);
     header.append(title, speaker);
 
     const translation = document.createElement("div");
     translation.className = "glang-dict-translation";
     translation.textContent = "…";
+    const isCurrentTip = () => tip.style.display === "block" && tipBox.contains(translation);
+    const sourceLanguage = settings.source;
+    const pageUrl = location.href;
+    const videoTimeSeconds = primary?.currentTime ?? 0;
+    const context = (enEl.textContent || "").replace(/\s+/g, " ").trim();
 
     const tags = document.createElement("div");
     tags.className = "glang-dict-tags";
 
     const synonyms = document.createElement("div");
     synonyms.className = "glang-dict-synonyms";
+    synonyms.hidden = true;
     const synonymTitle = document.createElement("span");
     synonymTitle.textContent = "Similar";
     synonyms.append(synonymTitle);
@@ -795,6 +758,17 @@ interface YoutubeCaptions {
 
     const actions = document.createElement("div");
     actions.className = "glang-dict-actions";
+    const vocabularyNote = document.createElement("p");
+    vocabularyNote.id = "glang-vocabulary-note";
+    vocabularyNote.className = "glang-vocabulary-note";
+    vocabularyNote.setAttribute("role", "status");
+    vocabularyNote.hidden = true;
+    const signIn = document.createElement("button");
+    signIn.type = "button";
+    signIn.className = "glang-vocabulary-signin";
+    signIn.setAttribute("aria-describedby", vocabularyNote.id);
+    signIn.hidden = true;
+    signIn.addEventListener("click", () => bg({ type: "openVocabulary", term: word, sourceLanguage }));
     const viewBtn = document.createElement("button");
     viewBtn.type = "button";
     viewBtn.className = "glang-dict-action glang-view-saved";
@@ -809,21 +783,18 @@ interface YoutubeCaptions {
     removeBtn.title = "Remove from vocabulary";
     removeBtn.setAttribute("aria-label", "Remove from vocabulary");
     removeBtn.hidden = true;
-    actions.append(btn, viewBtn, removeBtn);
-    tipBox.append(header, translation, details, actions);
+    actions.append(signIn, btn, viewBtn, removeBtn);
+    tipBox.append(header, translation, details, vocabularyNote, actions);
     tip.style.display = "block";
-    positionTip(span);
 
     let info: TermInfo | null = null;
-    let infoLoaded = false;
-    let infoPromise: Promise<void> | null = null;
 
     const renderInfo = () => {
       tags.textContent = "";
       const parts = [...new Set((info?.meanings || []).map((m) => m.partOfSpeech).filter(Boolean))].slice(0, 4);
       if (!parts.length) {
         const languageTag = document.createElement("span");
-        languageTag.textContent = myMemoryLanguageName(settings.source);
+        languageTag.textContent = languageName(sourceLanguage);
         tags.append(languageTag);
       } else {
         parts.forEach((part) => {
@@ -833,46 +804,28 @@ interface YoutubeCaptions {
         });
       }
 
-      synonyms.querySelectorAll("[data-synonym]").forEach((el) => el.remove());
+      synonyms.replaceChildren(synonymTitle);
       const words = [...new Set((info?.meanings || []).flatMap((m) => m.synonyms || []))].slice(0, 5);
-      if (!words.length) {
-        const blank = document.createElement("span");
-        blank.dataset.synonym = "true";
-        blank.textContent = "—";
-        blank.className = "glang-synonym-muted";
-        synonyms.append(blank);
-      } else {
-        words.forEach((value) => {
-          const chip = document.createElement("span");
-          chip.dataset.synonym = "true";
-          chip.className = "glang-synonym";
-          chip.textContent = value;
-          synonyms.append(chip);
-        });
-      }
+      synonyms.hidden = !words.length;
+      words.forEach((value) => {
+        const chip = document.createElement("span");
+        chip.className = "glang-synonym";
+        chip.textContent = value;
+        synonyms.append(chip);
+      });
     };
 
-    const loadTermInfo = () => {
-      if (infoLoaded) return Promise.resolve();
-      if (infoPromise) return infoPromise;
-      if (settings.source !== "en") {
-        infoLoaded = true;
-        meta.textContent = myMemoryLanguageName(settings.source);
-        renderInfo();
-        return Promise.resolve();
-      }
-      meta.textContent = "Loading…";
-      infoPromise = bg({ type: "termInfo", term: word }).then((response) => {
-        if (tipBox.dataset.word !== word) return;
+    renderInfo();
+    positionTip(span);
+    if (!phrase && sourceLanguage === "en") {
+      void bg({ type: "termInfo", term: word }).then((response) => {
+        if (!isCurrentTip()) return;
         info = response.ok ? response.info : null;
-        meta.textContent = info?.pronunciation || myMemoryLanguageName(settings.source);
+        meta.textContent = info?.pronunciation || "";
         renderInfo();
-        infoLoaded = true;
-      }).finally(() => {
-        infoPromise = null;
+        positionTip(span);
       });
-      return infoPromise;
-    };
+    }
 
     const speak = () => {
       if (info?.audio) {
@@ -886,23 +839,42 @@ interface YoutubeCaptions {
       }
     };
     speaker.onclick = speak;
-    expand.onclick = () => {
-      const expanded = tipBox.classList.toggle("glang-expanded");
-      expand.setAttribute("aria-expanded", String(expanded));
-      expand.title = expanded ? "Hide dictionary details" : "Show dictionary details";
-      expand.textContent = expanded ? "⌃" : "⌄";
-      if (expanded) loadTermInfo();
+
+    const showVocabularySignIn = (sessionKnown: boolean) => {
+      vocabularyNote.textContent = sessionKnown
+        ? `Sign in to add this ${phrase ? "phrase" : "word"} to your vocabulary.`
+        : "Open Vocabulary to check your sign-in status.";
+      vocabularyNote.hidden = false;
+      signIn.textContent = sessionKnown ? "Sign in" : "Open Vocabulary";
+      signIn.hidden = false;
+      btn.hidden = viewBtn.hidden = removeBtn.hidden = true;
       positionTip(span);
     };
 
-    const [tr, savedResponse] = await Promise.all([
-      translateText(word),
-      bg({ type: "findVocabularyExample", term: word, sourceLanguage: settings.source, pageUrl: location.href, videoTimeSeconds: primary ? primary.currentTime : 0 }),
-    ]);
-    if (tipBox.dataset.word !== word) return;
-    const translatedTerm = tr.trim();
-    translation.textContent = translatedTerm || "Translation unavailable";
+    const savedLookup = bg({ type: "firebaseSession" }).then((session) => {
+      if (!isCurrentTip()) return null;
+      if (session.ok && session.user) {
+        return bg({ type: "findVocabularyExample", term: word, sourceLanguage, pageUrl, videoTimeSeconds });
+      }
+      showVocabularySignIn(session.ok);
+      return null;
+    });
+    const translated = await translateText(word);
+    if (!isCurrentTip()) return;
+    const translatedTerm = translated.ok ? translated.result : "";
+    translation.textContent = translatedTerm || (!translated.ok && translated.error) || "Translation unavailable";
+    positionTip(span);
 
+    const savedResponse = await savedLookup;
+    if (!isCurrentTip() || !savedResponse) return;
+    if (savedResponse.error) {
+      const session = await bg({ type: "firebaseSession" });
+      if (!isCurrentTip()) return;
+      if (session.ok && !session.user) {
+        showVocabularySignIn(true);
+        return;
+      }
+    }
     let savedExampleId = savedResponse.ok ? savedResponse.exampleId : null;
     let savedEntryId = savedResponse.ok ? savedResponse.id : null;
     const renderSavedState = () => {
@@ -919,37 +891,46 @@ interface YoutubeCaptions {
     positionTip(span);
 
     btn.addEventListener("click", async () => {
+      vocabularyNote.hidden = true;
       btn.disabled = true;
       btn.textContent = "…";
       btn.title = "Saving term";
       const r = await bg({
         type: "saveVocabularyTerm",
         term: word,
-        sourceLanguage: settings.source,
+        sourceLanguage,
         translation: translatedTerm,
-        context: (enEl?.textContent || "").replace(/\s+/g, " ").trim(),
+        context,
         pageTitle: document.title,
-        pageUrl: location.href, // the background replaces this with the address of the whole tab
-        videoTimeSeconds: primary ? primary.currentTime : 0,
+        pageUrl, // the background replaces this with the address of the whole tab
+        videoTimeSeconds,
       });
       if (r.ok) {
         savedExampleId = r.exampleId;
         savedEntryId = r.id;
         if (!savedExampleId) {
-          const current = await bg({ type: "findVocabularyExample", term: word, sourceLanguage: settings.source, pageUrl: location.href, videoTimeSeconds: primary ? primary.currentTime : 0 });
+          const current = await bg({ type: "findVocabularyExample", term: word, sourceLanguage, pageUrl, videoTimeSeconds });
           savedExampleId = current.ok ? current.exampleId : null;
           savedEntryId = current.ok ? current.id : savedEntryId;
         }
         renderSavedState();
       }
       else {
+        const session = await bg({ type: "firebaseSession" });
+        if (!isCurrentTip()) return;
+        if (session.ok && !session.user) {
+          showVocabularySignIn(true);
+          return;
+        }
         btn.textContent = "♡";
-        btn.title = r.error || "Could not save term";
+        btn.title = "Retry adding to vocabulary";
+        vocabularyNote.textContent = r.error || "Could not add to vocabulary. Try again.";
+        vocabularyNote.hidden = false;
         btn.disabled = false;
       }
-      positionTip(span);
+      if (isCurrentTip()) positionTip(span);
     });
-    viewBtn.addEventListener("click", () => bg({ type: "openVocabulary", term: word, sourceLanguage: settings.source }));
+    viewBtn.addEventListener("click", () => bg({ type: "openVocabulary", term: word, sourceLanguage }));
     removeBtn.addEventListener("click", async () => {
       if (!savedExampleId) return;
       removeBtn.disabled = true;
@@ -963,7 +944,7 @@ interface YoutubeCaptions {
         removeBtn.textContent = "🗑";
         removeBtn.title = result.error || "Could not remove vocabulary entry";
       }
-      positionTip(span);
+      if (isCurrentTip()) positionTip(span);
     });
   }
 
@@ -971,7 +952,7 @@ interface YoutubeCaptions {
     const o = overlay.getBoundingClientRect();
     const r = span.getBoundingClientRect();
     tip.style.left = r.left - o.left + r.width / 2 + "px";
-    tip.style.top = r.top - o.top - tip.offsetHeight + "px";
+    tip.style.top = Math.max(8, r.top - tip.offsetHeight) - o.top + "px";
   }
 
   function clearOverlay() {
@@ -984,17 +965,10 @@ interface YoutubeCaptions {
     noticeUntil = Date.now() + 3000;
     shownKey = "";
     enEl.textContent = text;
-    trEl.textContent = "";
+    clearPausedTranslation();
+    dismissTip();
   }
 
-  function reportTranslationFailure(error?: string) {
-    const now = Date.now();
-    if (now - lastTranslationFailureAt < 5000) return;
-    lastTranslationFailureAt = now;
-    const detail = String(error || "API request failed").replace(/\s+/g, " ").slice(0, 120);
-    log("translation failed", detail);
-    notice("Translation unavailable: " + detail);
-  }
 
   /* ---------------- display loop ---------------- */
 
@@ -1017,6 +991,7 @@ interface YoutubeCaptions {
       .trim();
   }
 
+
   function findCue(cues: SubtitleCue[], ms: number) {
     let lo = 0,
       hi = cues.length - 1,
@@ -1031,58 +1006,79 @@ interface YoutubeCaptions {
     return ans >= 0 && ms < cues[ans].end ? ans : -1;
   }
 
+  function clearPausedTranslation() {
+    pausedCueRequest = null;
+    if (trEl) trEl.textContent = "";
+  }
+
+  function showPausedTranslation(key: string, text: string) {
+    if (pausedCueRequest?.key === key) return;
+    const request = { key };
+    pausedCueRequest = request;
+    trEl.textContent = "Translating…";
+    void translateText(text).then((reply) => {
+      if (pausedCueRequest !== request || !viewerPaused || !primary?.paused || primary.seeking ||
+          !settings.enabled || !settings.showTranslation || shownKey !== key) return;
+      trEl.textContent = reply.ok ? reply.result :
+        "Translation unavailable" + (reply.error ? ": " + reply.error : ".");
+    });
+  }
+
   function update() {
     if (!overlay) return;
     const root = document.documentElement;
     if (!primary || !settings.enabled || !primary.isConnected) {
       overlay.style.display = "none";
       root.classList.remove("glang-hide-native");
+      clearPausedTranslation();
+      dismissTip();
       return;
     }
     overlay.style.display = "";
     placeOverlay(primary);
     if (pausedByUs || Date.now() < noticeUntil) return;
-
-    const nowMs = primary.currentTime * 1000;
-    const idx = activeCues ? findCue(activeCues, nowMs) : -1;
-    if (activeCues) {
-      const nextIdx = idx >= 0 ? idx : activeCues.findIndex((cue) => cue.start > nowMs);
-      if (nextIdx >= 0) preloadWindow(nextIdx);
+    if (primary.seeking) {
+      clearPausedTranslation();
+      return;
     }
-    const live = idx < 0 ? liveCaptionText() : "";
+
+    const idx = activeCues ? findCue(activeCues, primary.currentTime * 1000) : -1;
+    const cue = activeCues?.[idx];
+    const live = cue ? "" : liveCaptionText();
     root.classList.toggle("glang-hide-native", !!activeCues || IS_YT || !!live);
+    const text = cue?.text ?? live;
+    const key = cue ? "c:" + idx + ":" + text : "l:" + text;
 
-    if (activeCues && idx >= 0) {
-      const text = activeCues[idx].text;
-      const key = "c:" + idx + ":" + text;
-      if (key !== shownKey) {
-        shownKey = key;
-        renderEnglish(text);
-        trEl.textContent = trByText.get(text) || "";
-      }
-      if (!trEl.textContent && settings.showTranslation) {
-        translateText(text).then((tr) => {
-          if (shownKey === key && tr) trEl.textContent = tr;
-        });
-      }
-      return;
+    if (key !== shownKey) {
+      shownKey = key;
+      clearPausedTranslation();
+      if (text) renderEnglish(text);
+      else clearOverlay();
     }
+    if (text && viewerPaused && primary.paused && !primary.ended && settings.showTranslation) {
+      showPausedTranslation(key, text);
+    } else if (pausedCueRequest) {
+      clearPausedTranslation();
+    }
+  }
 
-    // No preloaded phrase for this moment: fall back to the site's live captions
-    const key = "l:" + live;
-    if (key === shownKey) return;
-    shownKey = key;
-    if (!live) {
-      clearOverlay();
-      return;
-    }
-    renderEnglish(live);
-    trEl.textContent = "";
-    if (settings.showTranslation) {
-      translateText(live).then((tr) => {
-        if (shownKey === key) trEl.textContent = tr;
-      });
-    }
+  function onPlayerPause() {
+    if (!pausedByUs && !primary?.ended) viewerPaused = true;
+    update();
+  }
+
+  function onPlayerPlay() {
+    pausedByUs = false;
+    viewerPaused = false;
+    clearPausedTranslation();
+    dismissTip();
+    clearSubtitleSelection();
+    update();
+  }
+
+  function onPlayerSeeking() {
+    clearPausedTranslation();
+    dismissTip();
   }
 
   /* ---------------- housekeeping ---------------- */
@@ -1112,6 +1108,10 @@ interface YoutubeCaptions {
 
   function resetSources() {
     src.yt = src.track = src.url = src.manual = null;
+    activeCues = null;
+    viewerPaused = false;
+    clearPausedTranslation();
+    dismissTip();
     ytLoadedKey = ytLoadingKey = null;
     shownKey = "";
     clearOverlay();
@@ -1122,7 +1122,19 @@ interface YoutubeCaptions {
     const v = findPrimaryVideo();
     if (v !== primary) {
       const hadVideo = !!primary;
+      primary?.removeEventListener("pause", onPlayerPause);
+      primary?.removeEventListener("play", onPlayerPlay);
+      primary?.removeEventListener("seeking", onPlayerSeeking);
+      primary?.removeEventListener("seeked", update);
+      pausedByUs = false;
+      viewerPaused = false;
+      clearPausedTranslation();
+      dismissTip();
       primary = v;
+      primary?.addEventListener("pause", onPlayerPause);
+      primary?.addEventListener("play", onPlayerPlay);
+      primary?.addEventListener("seeking", onPlayerSeeking);
+      primary?.addEventListener("seeked", update);
       if (v) {
         log("video found", location.hostname);
         src.track = null;
@@ -1152,15 +1164,11 @@ interface YoutubeCaptions {
     if (next !== activeCues) {
       activeCues = next;
       shownKey = "";
-      lastPreloadIndex = -1;
-      if (next) startPreload();
+      clearPausedTranslation();
     }
   }
 
   setInterval(tick, 1000);
   setInterval(update, 100);
-  document.addEventListener("yt-navigate-start", () => {
-    resetSources();
-    lastPreloadIndex = -1;
-  });
+  document.addEventListener("yt-navigate-start", resetSources);
 })();

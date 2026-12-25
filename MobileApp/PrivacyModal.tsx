@@ -2,7 +2,7 @@ import React from "react";
 import { Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { config } from "./vocabularyConfig";
 
-const supportEmail = "smjthebest@gmail.com";
+const supportEmail = "grozerthebest@gmail.com";
 
 export function PrivacyModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   function requestDeletion() {

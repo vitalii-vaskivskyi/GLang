@@ -68,7 +68,7 @@
       <nav class="nav" aria-label="Main navigation">
         <a href="../#features">Features</a>
         <a href="./privacy-policy.html" aria-current="page">Privacy</a>
-        <a href="mailto:smjthebest@gmail.com">Contact</a>
+        <a href="mailto:grozerthebest@gmail.com">Contact</a>
       </nav>
     </header>
 
@@ -81,18 +81,18 @@
 
     <h2>Information GLang processes</h2>
     <ul>
-      <li><strong>Subtitle translations:</strong> GLang detects subtitle tracks and files on the page to display them. When you request a translation, subtitle text and the selected languages are sent to MyMemory. If you load a subtitle file, its contents are processed for this feature too.</li>
+      <li><strong>Subtitle translations:</strong> GLang reads subtitles for the overlay. When you pause with subtitle translation enabled, GLang sends the current cue and the selected languages to MyMemory. Hovering over a word or selecting a phrase sends that text for translation.</li>
       <li><strong>Word lookups:</strong> When you request a lookup, the selected English word is sent to DictionaryAPI.dev for available definitions and pronunciation.</li>
       <li><strong>Personal vocabulary:</strong> When you choose to save a term while signed in, GLang saves the term, language, translation, subtitle example, source page title and URL, video position, and save time to Firebase Cloud Firestore. The signed-in Firebase account identifier associates the entry with your vocabulary.</li>
       <li><strong>Sign-in information:</strong> When you choose Google sign-in, Google and Firebase Authentication process the sign-in flow. GLang receives your account email and authentication tokens needed to access your vocabulary. Tokens are held in Chrome session storage for the active browser session.</li>
       <li><strong>Preferences:</strong> GLang stores selected settings with Chrome storage sync. If Chrome Sync is enabled, Chrome may synchronize those settings through your Chrome account.</li>
     </ul>
-    <p>GLang does not send a browsing-history feed or general page contents to its operators. It reads subtitle data to provide the overlay. Subtitle text is sent to MyMemory only when you request a translation, and dictionary lookups send the selected English word to DictionaryAPI.dev. Vocabulary and source details are saved to Firebase only when you choose to save a term while signed in.</p>
+    <p>GLang does not send a browsing-history feed or general page contents to its operators. It reads subtitle data to provide the overlay. Dictionary lookups send the selected English word to DictionaryAPI.dev. Vocabulary and source details are saved to Firebase only when you choose to save a term while signed in.</p>
 
     <h2>How information is used and shared</h2>
     <p>GLang shares information with service providers only to provide the feature you request:</p>
     <ul>
-      <li><strong>MyMemory Translation API:</strong> subtitle text and source / target languages for translation.</li>
+      <li><strong>MyMemory:</strong> receives the requested cue, word, or phrase, the selected languages, and GLang’s support email.</li>
       <li><strong>DictionaryAPI.dev:</strong> the requested English word for dictionary lookup.</li>
       <li><strong>Google and Firebase Authentication:</strong> sign-in and account information for the optional account feature.</li>
       <li><strong>Firebase Cloud Firestore:</strong> saved vocabulary and its examples and source details, associated with the signed-in account.</li>
@@ -109,7 +109,7 @@
     <p>GLang uses HTTPS for its production network requests and Firebase Authentication for account-scoped vocabulary access. The use of information received from Google APIs will adhere to the Chrome Web Store User Data Policy, including the Limited Use requirements.</p>
 
     <h2>Contact</h2>
-    <p>For privacy questions or account-data deletion requests, contact: <a href="mailto:smjthebest@gmail.com">smjthebest@gmail.com</a>.</p>
+    <p>For privacy questions or account-data deletion requests, contact: <a href="mailto:grozerthebest@gmail.com">grozerthebest@gmail.com</a>.</p>
 
     </main>
 
@@ -117,7 +117,7 @@
       <span>© 2026 GLang</span>
       <div class="footer-links">
         <a href="./privacy-policy.html" aria-current="page">Privacy policy</a>
-        <a href="mailto:smjthebest@gmail.com">smjthebest@gmail.com</a>
+        <a href="mailto:grozerthebest@gmail.com">grozerthebest@gmail.com</a>
       </div>
     </footer>
   </div>

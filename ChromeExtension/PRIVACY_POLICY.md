@@ -6,19 +6,19 @@ GLang is a Chrome extension for learning languages from video subtitles. This po
 
 ## Information processed
 
-- **Subtitle translations:** GLang detects subtitle tracks and files on the page to display them. When the user requests a translation, subtitle text and the selected languages are sent to MyMemory. If the user loads a subtitle file, its contents are processed for this feature too.
+- **Subtitle translations:** GLang reads subtitles for the overlay. When you pause with subtitle translation enabled, GLang sends the current cue and the selected languages to MyMemory. Hovering over a word or selecting a phrase sends that text for translation.
 - **Word lookups:** When the user requests a lookup, the selected English word is sent to DictionaryAPI.dev for available definitions and pronunciation.
 - **Personal vocabulary:** When the user chooses to save a term while signed in, GLang saves the term, language, translation, subtitle example, source page title and URL, video position, and save time to Firebase Cloud Firestore. The signed-in Firebase account identifier associates the entry with that user's vocabulary.
 - **Sign-in information:** When the user chooses Google sign-in, Google and Firebase Authentication process the sign-in flow. GLang receives the account email and authentication tokens needed to access that user's vocabulary. Tokens are held in Chrome session storage for the active browser session.
 - **Preferences:** GLang stores selected settings with Chrome storage sync, which may synchronize them through the user's Chrome account according to Chrome's sync settings.
 
-GLang does not send a browsing-history feed or general page contents to its operators. It reads subtitle data to provide the overlay. Subtitle text is sent to MyMemory only when the user requests a translation, and dictionary lookups send the selected English word to DictionaryAPI.dev. Vocabulary and source details are saved to Firebase only when the user chooses to save a term while signed in.
+GLang does not send a browsing-history feed or general page contents to its operators. It reads subtitle data to provide the overlay. Dictionary lookups send the selected English word to DictionaryAPI.dev. Vocabulary and source details are saved to Firebase only when the user chooses to save a term while signed in.
 
 ## Service providers and sharing
 
 GLang shares only the data needed for the requested feature with these providers:
 
-- **MyMemory Translation API:** subtitle text and source/target languages for translation.
+- **MyMemory:** receives the requested cue, word, or phrase, the selected languages, and GLang’s support email.
 - **DictionaryAPI.dev:** the requested English word for dictionary lookup.
 - **Google and Firebase Authentication:** sign-in and account information for the optional account feature.
 - **Firebase Cloud Firestore:** saved vocabulary and its associated examples and source details, scoped to the signed-in user's account by Firebase security rules.
@@ -38,4 +38,4 @@ GLang uses HTTPS for its production network requests and Firebase authentication
 
 ## Contact
 
-For privacy requests or questions, contact: **smjthebest@gmail.com**.
+For privacy requests or questions, contact: **grozerthebest@gmail.com**.

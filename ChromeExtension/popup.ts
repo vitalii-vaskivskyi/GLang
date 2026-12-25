@@ -13,8 +13,8 @@ const targetSelect = document.querySelector<HTMLSelectElement>("#target")!;
 
 chrome.storage.sync.get(DEFAULTS, (stored) => {
   const s = stored as PopupSettings;
-  populateMyMemoryLanguageSelect(sourceSelect, s.source);
-  populateMyMemoryLanguageSelect(targetSelect, s.target);
+  populateLanguageSelect(sourceSelect, s.source);
+  populateLanguageSelect(targetSelect, s.target);
   ids.forEach((id) => {
     const el = document.querySelector<HTMLInputElement | HTMLSelectElement>("#" + id)!;
     const value = el instanceof HTMLSelectElement ? el.value : s[id];
@@ -58,13 +58,15 @@ fileInput.addEventListener("change", async () => {
     const message: FrameMessage = { type: "loadSubs", text, name: file.name };
     chrome.tabs.sendMessage(tabId, message, () => {
       void chrome.runtime.lastError;
-      loadStatus.textContent = "Subtitle file loaded: " + file.name;
+      const message = "Subtitle file loaded: " + file.name;
+      loadStatus.textContent = message;
+      loadStatus.title = message;
     });
   });
 });
 
 // ---- list of subtitle files the page has loaded ----
-const foundBox = document.getElementById("found")!;
+const subtitleSource = document.querySelector<HTMLSelectElement>("#found")!;
 
 function sendToFrame(tabId: number, frameId: number | undefined, msg: FrameMessage) {
   chrome.tabs.sendMessage(tabId, msg, { frameId }, () => void chrome.runtime.lastError);
@@ -80,33 +82,39 @@ async function showFound() {
     .map(([, v]) => v as FrameSubtitles)
     .filter((v) => v.list && v.list.length);
 
-  foundBox.textContent = "";
+  subtitleSource.replaceChildren();
+  subtitleSource.disabled = !frames.length;
   if (!frames.length) {
-    foundBox.innerHTML = '<div class="hint">None yet. Start the video and turn subtitles on in the player.</div>';
+    subtitleSource.title = "Start the video and turn subtitles on in the player.";
+    subtitleSource.add(new Option("None detected", ""));
     return;
   }
-  for (const f of frames) {
-    if (f.pickedId) {
-      const auto = document.createElement("button");
-      auto.className = "item";
-      auto.textContent = "↺ Automatic (selected source language)";
-      auto.onclick = () => {
-        sendToFrame(tabId, f.frameId, { type: "pickSub", id: null });
-        setTimeout(showFound, 300);
-      };
-      foundBox.append(auto);
+  subtitleSource.title = "";
+  const choices: { frameId?: number; id: string | null }[] = [];
+  let selected = 0;
+  frames.forEach((frame, index) => {
+    const group = document.createElement("optgroup");
+    group.label = "Video " + (index + 1);
+    const parent = frames.length > 1 ? group : subtitleSource;
+    const active = frame.list.find((candidate) => candidate.id === frame.activeId);
+    const autoLabel = !frame.pickedId && active ? "Automatic · " + active.label : "Automatic";
+    parent.append(new Option(autoLabel, String(choices.length)));
+    choices.push({ frameId: frame.frameId, id: null });
+    for (const candidate of frame.list) {
+      if (candidate.id === frame.pickedId) selected = choices.length;
+      const label = `${candidate.english ? "EN" : "SUB"} · ${candidate.count} phrases · ${candidate.label}`;
+      parent.append(new Option(label, String(choices.length)));
+      choices.push({ frameId: frame.frameId, id: candidate.id });
     }
-    for (const c of f.list) {
-      const b = document.createElement("button");
-      b.className = "item" + (c.id === f.activeId ? " active" : "");
-      b.textContent = (c.english ? "EN" : "SUB") + " · " + c.count + " phrases · " + c.label;
-      b.onclick = () => {
-        sendToFrame(tabId, f.frameId, { type: "pickSub", id: c.id });
-        setTimeout(showFound, 300);
-      };
-      foundBox.append(b);
-    }
-  }
+    if (parent === group) subtitleSource.append(group);
+  });
+  subtitleSource.value = String(selected);
+  subtitleSource.onchange = () => {
+    const choice = choices[Number(subtitleSource.value)];
+    if (!choice) return;
+    sendToFrame(tabId, choice.frameId, { type: "pickSub", id: choice.id });
+    setTimeout(showFound, 300);
+  };
 }
 showFound();
 

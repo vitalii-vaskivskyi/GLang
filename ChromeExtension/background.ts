@@ -77,8 +77,9 @@ interface DictionaryEntry {
   }[];
 }
 
-const cache = new Map<string, string>();
-let translateRequestQueue: Promise<unknown> = Promise.resolve();
+const translationCache = new Map<string, string>();
+const pendingTranslations = new Map<string, Promise<string>>();
+const MYMEMORY_EMAIL = "grozerthebest@gmail.com";
 
 const FIREBASE_AUTH_KEY = "firebaseAuth";
 const VOCABULARY_TERMS = "vocabularyTerms";
@@ -332,60 +333,72 @@ function queryExampleDocuments(
   }, owner);
 }
 
-function translationCacheKey(source: string, target: string, text: string) {
-  return source + "|" + target + "|" + text;
-}
-
-async function requestMyMemoryTranslation(text: string, source: string, target: string) {
-  const startedAt = performance.now();
-  const params = new URLSearchParams({ q: text, langpair: source + "|" + target });
-  try {
-    const res = await fetch("https://api.mymemory.translated.net/get?" + params);
-    if (!res.ok) {
-      throw new Error("MyMemory Translation API HTTP " + res.status);
+function splitTranslationText(text: string) {
+  const encoder = new TextEncoder();
+  const chunks: string[] = [];
+  let chunk = "";
+  let bytes = 0;
+  for (const word of text.match(/\S+\s*/gu) ?? []) {
+    const wordBytes = encoder.encode(word).length;
+    if (chunk && bytes + wordBytes > 500) {
+      chunks.push(chunk.trim());
+      chunk = "";
+      bytes = 0;
     }
-    const data = await res.json();
-    if (!data || !data.responseData || typeof data.responseData.translatedText !== "string") {
-      throw new Error(data && data.responseDetails ? data.responseDetails : "Invalid MyMemory response");
+    // Keep words intact where possible and never split a Unicode code point.
+    for (const part of wordBytes > 500 ? [...word] : [word]) {
+      const size = encoder.encode(part).length;
+      if (bytes + size > 500) {
+        chunks.push(chunk.trim());
+        chunk = "";
+        bytes = 0;
+      }
+      chunk += part;
+      bytes += size;
     }
-    if (data.responseStatus && data.responseStatus !== 200) {
-      throw new Error(data.responseDetails || "MyMemory could not translate this subtitle");
-    }
-    const translatedText = data.responseData.translatedText;
-    console.info("[GLang] MyMemory translation", {
-      original: text,
-      translated: translatedText,
-      durationMs: Math.round(performance.now() - startedAt),
-    });
-    return translatedText;
-  } catch (error) {
-    console.warn("[GLang] MyMemory translation failed", {
-      original: text,
-      durationMs: Math.round(performance.now() - startedAt),
-      error: error instanceof Error ? error.message : String(error),
-    });
-    throw error;
   }
+  if (chunk.trim()) chunks.push(chunk.trim());
+  return chunks.filter(Boolean);
 }
 
-function requestTranslation(text: string, source: string, target: string) {
-  const request = translateRequestQueue.then(() => requestMyMemoryTranslation(text, source, target));
-  translateRequestQueue = request.catch(() => {});
-  return request;
-}
-
-function remember(key: string, value: string) {
-  if (cache.size > 6000) cache.delete(cache.keys().next().value!);
-  cache.set(key, value);
+async function requestTranslation(text: string, source: string, target: string) {
+  const params = new URLSearchParams({ q: text, langpair: source + "|" + target, de: MYMEMORY_EMAIL });
+  const response = await fetch("https://api.mymemory.translated.net/get?" + params, {
+    signal: AbortSignal.timeout(15000),
+  });
+  if (response.status === 429) throw new Error("MyMemory is rate limiting translations. Try again later.");
+  if (!response.ok) throw new Error("MyMemory returned HTTP " + response.status);
+  const data = await response.json();
+  if (data?.quotaFinished || /free translations for today/i.test(data?.responseDetails || "")) {
+    throw new Error("MyMemory’s daily translation quota is exhausted. Try again after it resets.");
+  }
+  if (data?.responseStatus && Number(data.responseStatus) !== 200) {
+    throw new Error(data.responseDetails || "MyMemory could not translate this text.");
+  }
+  const result = data?.responseData?.translatedText;
+  if (typeof result !== "string" || !result.trim()) throw new Error("MyMemory returned no translation.");
+  return result.trim();
 }
 
 async function translate(text: string, source: string, target: string) {
-  const key = translationCacheKey(source, target, text);
-  const cached = cache.get(key);
+  if (typeof text !== "string" || !text.trim()) throw new Error("Enter text to translate.");
+  text = text.trim();
+  if (source === target) return text;
+  const key = JSON.stringify([source, target, text]);
+  const cached = translationCache.get(key);
   if (cached !== undefined) return cached;
-  const result = await requestTranslation(text, source, target);
-  remember(key, result);
-  return result;
+  const pending = pendingTranslations.get(key);
+  if (pending) return pending;
+  const request = (async () => {
+    const results: string[] = [];
+    for (const chunk of splitTranslationText(text)) results.push(await requestTranslation(chunk, source, target));
+    const result = results.join(" ");
+    if (translationCache.size >= 6000) translationCache.delete(translationCache.keys().next().value!);
+    translationCache.set(key, result);
+    return result;
+  })().finally(() => pendingTranslations.delete(key));
+  pendingTranslations.set(key, request);
+  return request;
 }
 
 const termInfoCache = new Map<string, TermInfo>();
@@ -452,7 +465,7 @@ async function saveVocabularyTerm(msg: BackgroundRequest<"saveVocabularyTerm">, 
   const term = String(msg.term || "").trim();
   if (!term || term.length > 100) throw new Error("Term must be 1–100 characters.");
   const translation = requiredTranslation(msg.translation);
-  const sourceLanguage = isMyMemoryLanguage(msg.sourceLanguage) ? msg.sourceLanguage : "en";
+  const sourceLanguage = isVocabularyLanguage(msg.sourceLanguage) ? msg.sourceLanguage : "en";
   const owner = await vocabularyOwner();
   const lookupKey = vocabularyLookupKey(term, sourceLanguage);
   const url = (sender.tab && sender.tab.url) || msg.pageUrl || "";
@@ -514,7 +527,7 @@ async function saveVocabularyTerm(msg: BackgroundRequest<"saveVocabularyTerm">, 
 async function findVocabularyExample(msg: BackgroundRequest<"findVocabularyExample">, sender: chrome.runtime.MessageSender): Promise<VocabularyMatch> {
   const url = (sender.tab && sender.tab.url) || msg.pageUrl;
   try {
-    const key = vocabularyLookupKey(String(msg.term || ""), isMyMemoryLanguage(msg.sourceLanguage) ? msg.sourceLanguage : "en");
+    const key = vocabularyLookupKey(String(msg.term || ""), isVocabularyLanguage(msg.sourceLanguage) ? msg.sourceLanguage : "en");
     const lookup = await readVocabularyDocument(VOCABULARY_KEYS, key);
     if (!lookup) return { alreadySaved: false, id: null, exampleId: null };
     const id = firestoreText(lookup, "entryId");
@@ -618,7 +631,7 @@ async function vocabularyIndexKey(text: string) {
 }
 
 async function listVocabularyPageTitles(sourceLanguage: string, cursor: VocabularyCursor | null): Promise<VocabularyPageTitles> {
-  const language = isMyMemoryLanguage(sourceLanguage) ? sourceLanguage : "en";
+  const language = isVocabularyLanguage(sourceLanguage) ? sourceLanguage : "en";
   const owner = await vocabularyOwner();
   await finishPendingVocabularyIndex(owner);
   const pageSize = 100;
@@ -641,7 +654,7 @@ async function listVocabularyPageTitles(sourceLanguage: string, cursor: Vocabula
 }
 
 async function queryVocabulary(params: VocabularyQuery): Promise<VocabularyPage> {
-  const language = isMyMemoryLanguage(params.sourceLanguage) ? params.sourceLanguage : "en";
+  const language = isVocabularyLanguage(params.sourceLanguage) ? params.sourceLanguage : "en";
   const term = normalizeVocabularySearch(params.search || "");
   const pageTitle = normalizeVocabularySearch(params.pageTitle || "");
   const sort = params.sort === "term" || params.sort === "translation" ? params.sort : "createdAt";
@@ -725,8 +738,8 @@ chrome.runtime.onMessage.addListener((msg: BackgroundRequest | (SubtitleReport &
   }
   let job;
   if (msg.type === "translate") {
-    const source = isMyMemoryLanguage(msg.source) ? msg.source : "en";
-    const target = isMyMemoryLanguage(msg.target) ? msg.target : "uk";
+    const source = isVocabularyLanguage(msg.source) ? msg.source : "en";
+    const target = isVocabularyLanguage(msg.target) ? msg.target : "uk";
     job = translate(msg.text, source, target).then((result) => ({ result }));
   }
   else if (msg.type === "termInfo") job = getTermInfo(msg.term).then((info) => ({ info }));

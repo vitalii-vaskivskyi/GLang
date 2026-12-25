@@ -1,7 +1,7 @@
 // These globals are provided by classic scripts loaded before the entry points.
-declare function isMyMemoryLanguage(code: unknown): code is string;
-declare function myMemoryLanguageName(code: string): string;
-declare function populateMyMemoryLanguageSelect(select: HTMLSelectElement, selected: string): void;
+declare function isVocabularyLanguage(code: unknown): code is string;
+declare function languageName(code: string): string;
+declare function populateLanguageSelect(select: HTMLSelectElement, selected: string): void;
 declare function importScripts(...urls: string[]): void;
 
 interface FirebaseConfig {

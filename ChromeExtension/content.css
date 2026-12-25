@@ -50,11 +50,15 @@ html.glang-hide-native .fp-subtitle {
 #glang-overlay .glang-tr {
   color: inherit;
   font-size: calc(var(--ds-size) * 0.85);
-  height: calc(1.32em + 4px);
+  height: calc(2.64em + 4px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
 }
 #glang-overlay .glang-en:empty {
   display: none;
 }
+#glang-overlay .glang-tr:empty { pointer-events: none; }
 
 .glang-word {
   cursor: pointer;
@@ -96,6 +100,8 @@ html.glang-hide-native .fp-subtitle {
 }
 #glang-tip .glang-dictionary {
   width: 272px;
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
   display: block;
   padding: 8px 10px 10px;
   border: 1px solid rgba(148, 163, 184, 0.24);
@@ -130,6 +136,7 @@ html.glang-hide-native .fp-subtitle {
   font-weight: 500;
   line-height: 1.2;
 }
+.glang-dict-meta:empty { display: none; }
 .glang-sound {
   flex: 0 0 auto;
   width: 34px;
@@ -143,19 +150,6 @@ html.glang-hide-native .fp-subtitle {
   cursor: pointer;
 }
 .glang-sound:hover { background: rgba(167, 139, 250, 0.16); }
-.glang-expand {
-  flex: 0 0 auto;
-  width: 30px;
-  height: 30px;
-  border: 0;
-  border-radius: 50%;
-  color: #b7c1d1;
-  background: rgba(148, 163, 184, 0.08);
-  font-size: 19px;
-  line-height: 1;
-  cursor: pointer;
-}
-.glang-expand:hover { background: rgba(167, 139, 250, 0.16); }
 .glang-dict-translation {
   min-height: 24px;
   margin-bottom: 4px;
@@ -164,8 +158,6 @@ html.glang-hide-native .fp-subtitle {
   font-weight: 750;
   line-height: 1.35;
 }
-.glang-dict-details { display: none; }
-#glang-tip .glang-expanded .glang-dict-details { display: block; }
 .glang-dict-tags,
 .glang-dict-synonyms {
   display: flex;
@@ -173,6 +165,7 @@ html.glang-hide-native .fp-subtitle {
   gap: 5px;
   margin: 7px 0;
 }
+.glang-dict-synonyms[hidden] { display: none; }
 .glang-dict-tags span,
 .glang-synonym {
   padding: 3px 8px;
@@ -195,16 +188,34 @@ html.glang-hide-native .fp-subtitle {
   font-size: 11px;
   font-weight: 700;
 }
-.glang-synonym-muted {
-  color: #8794a8;
-  font-size: 12px;
-}
 .glang-dict-actions {
   display: flex;
   justify-content: flex-end;
   gap: 7px;
   margin-top: 7px;
 }
+.glang-vocabulary-note {
+  margin: 8px 0 0;
+  color: #e4e8f0;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+#glang-tip .glang-vocabulary-signin {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: #6841c6;
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+#glang-tip .glang-vocabulary-signin:hover { background: #754dd6; }
 #glang-tip .glang-dict-actions button[hidden] { display: none; }
 #glang-tip .glang-dict-action {
   width: 34px;

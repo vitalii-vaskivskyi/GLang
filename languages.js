@@ -1,11 +1,13 @@
-// MyMemory language tags. Tags follow the translator's accepted langpair codes.
-const MYMEMORY_LANGUAGES = Object.freeze([
+// Language labels shared by the extension and the mobile vocabulary.
+const VOCABULARY_LANGUAGES = Object.freeze([
   ["acf", "Creole French (Saint Lucian)"],
   ["af", "Afrikaans"],
   ["aig", "Creole English (Antigua and Barbuda)"],
   ["am", "Amharic"],
   ["ar", "Arabic"],
+  ["ast", "Asturian"],
   ["az", "Azerbaijani"],
+  ["ba", "Bashkir"],
   ["bah", "Creole English (Bahamas)"],
   ["be", "Belarusian"],
   ["bem", "Bemba"],
@@ -18,6 +20,7 @@ const MYMEMORY_LANGUAGES = Object.freeze([
   ["bn", "Bengali"],
   ["ca", "Catalan"],
   ["cb", "Cebuano"],
+  ["ceb", "Cebuano"],
   ["ch", "Chamorro"],
   ["ckb", "Kurdish Sorani"],
   ["co", "Corsican"],
@@ -35,8 +38,10 @@ const MYMEMORY_LANGUAGES = Object.freeze([
   ["eo", "Esperanto"],
   ["es", "Spanish"],
   ["et-EE", "Estonian"],
+  ["et", "Estonian"],
   ["eu", "Basque"],
   ["fa", "Persian"],
+  ["ff", "Fulah"],
   ["fi", "Finnish"],
   ["fn", "Fanagalo"],
   ["fo", "Faroese"],
@@ -59,6 +64,7 @@ const MYMEMORY_LANGUAGES = Object.freeze([
   ["hy", "Armenian"],
   ["id", "Indonesian"],
   ["ig", "Igbo"],
+  ["ilo", "Ilocano"],
   ["is", "Icelandic"],
   ["it", "Italian"],
   ["ja", "Japanese"],
@@ -77,6 +83,8 @@ const MYMEMORY_LANGUAGES = Object.freeze([
   ["la", "Latin"],
   ["lb", "Luxembourgish"],
   ["lo", "Lao"],
+  ["lg", "Ganda"],
+  ["ln", "Lingala"],
   ["lt", "Lithuanian"],
   ["lv", "Latvian"],
   ["men", "Mende"],
@@ -93,8 +101,10 @@ const MYMEMORY_LANGUAGES = Object.freeze([
   ["ne", "Nepali"],
   ["nl", "Dutch"],
   ["no", "Norwegian"],
+  ["ns", "Northern Sotho"],
   ["niu", "Niuean"],
   ["ny", "Chichewa"],
+  ["oc", "Occitan"],
   ["or", "Odia"],
   ["pau", "Palauan"],
   ["pa", "Punjabi"],
@@ -126,6 +136,7 @@ const MYMEMORY_LANGUAGES = Object.freeze([
   ["sv", "Swedish"],
   ["sw", "Swahili"],
   ["ta", "Tamil"],
+  ["ss", "Swati"],
   ["tet", "Tetum"],
   ["te", "Telugu"],
   ["tg", "Tajik"],
@@ -155,18 +166,20 @@ const MYMEMORY_LANGUAGES = Object.freeze([
   ["zdj", "Comorian"],
   ["zh-CN", "Chinese (Simplified)"],
   ["zh-TW", "Chinese (Traditional)"],
+  ["zh", "Chinese"],
   ["zu", "Zulu"],
 ]);
-const MYMEMORY_LANGUAGE_CODES = new Set(MYMEMORY_LANGUAGES.map(([code]) => code));
-function isMyMemoryLanguage(code) { return MYMEMORY_LANGUAGE_CODES.has(code); }
-function myMemoryLanguageName(code) { return MYMEMORY_LANGUAGES.find(([languageCode]) => languageCode === code)?.[1] || code || "Unknown"; }
-function populateMyMemoryLanguageSelect(select, selected) {
+const VOCABULARY_LANGUAGE_CODES = new Set(VOCABULARY_LANGUAGES.map(([code]) => code));
+
+function isVocabularyLanguage(code) { return VOCABULARY_LANGUAGE_CODES.has(code); }
+function languageName(code) { return VOCABULARY_LANGUAGES.find(([languageCode]) => languageCode === code)?.[1] || code || "Unknown"; }
+function populateLanguageSelect(select, selected) {
   select.textContent = "";
-  for (const [code, name] of MYMEMORY_LANGUAGES) {
+  for (const [code, name] of VOCABULARY_LANGUAGES) {
     const option = document.createElement("option");
     option.value = code;
     option.textContent = name;
     select.append(option);
   }
-  select.value = isMyMemoryLanguage(selected) ? selected : "en";
+  select.value = isVocabularyLanguage(selected) ? selected : "en";
 }
