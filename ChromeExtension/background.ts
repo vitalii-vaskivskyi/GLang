@@ -782,6 +782,29 @@ async function queryVocabulary(params: VocabularyQuery): Promise<VocabularyPage>
   return { items, nextCursor };
 }
 
+chrome.runtime.onConnect.addListener((lookup) => {
+  if (lookup.name !== "glang:fullscreen-lookup") return;
+  const { tab, frameId } = lookup.sender ?? {};
+  if (tab?.id === undefined || !frameId) {
+    lookup.disconnect();
+    return;
+  }
+  const host = chrome.tabs.connect(tab.id, { frameId: 0, name: "glang:fullscreen-lookup-host" });
+  host.onMessage.addListener((message) => {
+    if (message !== "dismiss") return;
+    try {
+      lookup.postMessage(message);
+    } catch {
+      host.disconnect();
+    }
+  });
+  host.onDisconnect.addListener(() => {
+    void chrome.runtime.lastError;
+    lookup.disconnect();
+  });
+  lookup.onDisconnect.addListener(() => host.disconnect());
+});
+
 chrome.runtime.onMessage.addListener((msg: BackgroundRequest | (SubtitleReport & { type: "subsReport" }) | null, sender, sendResponse) => {
   if (!msg) return;
   if (msg.type === "subsReport") {

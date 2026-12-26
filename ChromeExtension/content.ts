@@ -581,6 +581,13 @@ interface YoutubeCaptions {
 
   let tipBox: HTMLDivElement, leaveTimer: number | undefined;
   let phraseDrag: ReturnType<typeof attachSubtitlePhraseDrag> | undefined;
+  interface FullscreenKeyboard {
+    lock(keys: string[]): Promise<void>;
+    unlock(): void;
+  }
+  let unlockEscape: (() => void) | undefined;
+  let fullscreenLookupPort: chrome.runtime.Port | undefined;
+  let escapeReleaseTimer: number | undefined;
 
   function buildOverlay() {
     overlay = document.createElement("div");
@@ -625,7 +632,9 @@ interface YoutubeCaptions {
       scheduleOverlayLeave();
     });
     window.addEventListener("pointerdown", (event) => {
-      if (event.target instanceof Node && !overlay.contains(event.target)) dismissTip();
+      if (!(event.target instanceof Node)) return;
+      if (overlay.contains(event.target)) void lockPopupEscape();
+      else dismissTip();
     }, true);
     applySettings();
   }
@@ -643,7 +652,79 @@ interface YoutubeCaptions {
   function dismissTip() {
     if (tip?.style.display !== "block") return;
     tip.style.display = "none";
+    if (escapeReleaseTimer === undefined) releasePopupEscape();
     if (!shouldShowCueTranslation()) clearCueTranslation();
+  }
+
+  async function lockPopupEscape() {
+    if (tip?.style.display !== "block" || !primary?.isConnected || fullscreenLookupPort) return;
+    if (window.top !== window) {
+      let port: chrome.runtime.Port;
+      try {
+        port = chrome.runtime.connect({ name: "glang:fullscreen-lookup" });
+      } catch {
+        return;
+      }
+      trackFullscreenLookup(port);
+      port.onMessage.addListener((message) => {
+        if (fullscreenLookupPort !== port || message !== "dismiss") return;
+        holdEscapeUntilRelease();
+        closeTipAndResume();
+      });
+      return;
+    }
+    const fullscreen = document.fullscreenElement;
+    if (fullscreen?.contains(tip) && fullscreen.contains(primary)) await lockFullscreenEscape();
+  }
+
+  async function lockFullscreenEscape() {
+    if (unlockEscape) return;
+    const keyboard = (navigator as Navigator & { keyboard?: FullscreenKeyboard }).keyboard;
+    if (!keyboard || typeof keyboard.lock !== "function" || typeof keyboard.unlock !== "function") return;
+
+    const unlock = () => keyboard.unlock();
+    unlockEscape = unlock;
+    try {
+      await keyboard.lock(["Escape"]);
+    } catch {
+      if (unlockEscape === unlock) unlockEscape = undefined;
+    }
+  }
+
+  function releasePopupEscape() {
+    clearTimeout(escapeReleaseTimer);
+    escapeReleaseTimer = undefined;
+    const port = fullscreenLookupPort;
+    fullscreenLookupPort = undefined;
+    port?.disconnect();
+    unlockEscape?.();
+    unlockEscape = undefined;
+  }
+
+  function trackFullscreenLookup(port: chrome.runtime.Port) {
+    fullscreenLookupPort = port;
+    port.onDisconnect.addListener(() => {
+      void chrome.runtime.lastError;
+      if (fullscreenLookupPort !== port) return;
+      fullscreenLookupPort = undefined;
+      releasePopupEscape();
+    });
+  }
+
+  function hasFullscreenFrame() {
+    const fullscreen = document.fullscreenElement;
+    const focused = document.activeElement;
+    return fullscreen?.tagName === "IFRAME" || (focused?.tagName === "IFRAME" && fullscreen?.contains(focused));
+  }
+
+  function holdEscapeUntilRelease() {
+    if (unlockEscape || fullscreenLookupPort) escapeReleaseTimer ??= window.setTimeout(releasePopupEscape, 1000);
+  }
+
+  function closeTipAndResume() {
+    phraseDrag?.cancel();
+    dismissTip();
+    if (pausedByUs && primary?.paused) void primary.play().catch(() => {});
   }
 
   function applySettings() {
@@ -728,7 +809,13 @@ interface YoutubeCaptions {
     speaker.className = "glang-sound";
     speaker.title = "Listen";
     speaker.textContent = "🔊";
-    header.append(title, speaker);
+    const close = document.createElement("button");
+    close.type = "button";
+    close.title = "Close lookup";
+    close.setAttribute("aria-label", "Close lookup");
+    close.textContent = "×";
+    close.addEventListener("click", closeTipAndResume);
+    header.append(title, speaker, close);
 
     const translation = document.createElement("div");
     translation.className = "glang-dict-translation";
@@ -793,6 +880,7 @@ interface YoutubeCaptions {
     actions.append(signIn, btn, viewBtn, removeBtn);
     tipBox.append(header, translation, details, vocabularyNote, actions);
     tip.style.display = "block";
+    void lockPopupEscape();
     updateCueTranslation();
 
     let info: TermInfo | null = null;
@@ -1302,6 +1390,45 @@ interface YoutubeCaptions {
 
   setInterval(tick, 1000);
   setInterval(update, 100);
+  chrome.runtime.onConnect.addListener((port) => {
+    if (port.name !== "glang:fullscreen-lookup-host" || window.top !== window) return;
+    if (!hasFullscreenFrame()) {
+      port.disconnect();
+      return;
+    }
+    releasePopupEscape();
+    trackFullscreenLookup(port);
+    void lockFullscreenEscape();
+  });
+  document.addEventListener("fullscreenchange", () => {
+    if (!fullscreenLookupPort || window.top !== window || !hasFullscreenFrame()) releasePopupEscape();
+    if (primary?.isConnected) placeOverlay(primary);
+    void lockPopupEscape();
+  });
+  window.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    const localPopup = tip?.style.display === "block";
+    const embeddedPopup = window.top === window ? fullscreenLookupPort : undefined;
+    if (!localPopup && !embeddedPopup && escapeReleaseTimer === undefined) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (escapeReleaseTimer !== undefined) return;
+    holdEscapeUntilRelease();
+    if (localPopup) closeTipAndResume();
+    else {
+      try {
+        embeddedPopup?.postMessage("dismiss");
+      } catch {
+        releasePopupEscape();
+      }
+    }
+  }, true);
+  window.addEventListener("keyup", (event) => {
+    if (event.key !== "Escape" || escapeReleaseTimer === undefined) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    releasePopupEscape();
+  }, true);
   window.addEventListener("keydown", onSubtitleShortcut, true);
   document.addEventListener("yt-navigate-start", resetSources);
 })();
