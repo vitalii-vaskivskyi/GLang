@@ -82,3 +82,29 @@
   border-color: var(--gl-divider);
   color: var(--gl-muted);
 }
+
+:is(#glang-tip, .glang-page #transcript-lookup) button {
+  box-sizing: border-box;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 4px 7px;
+  border: 1px solid var(--gl-outline);
+  border-radius: var(--gl-control-radius);
+  background: var(--gl-surface);
+  color: var(--gl-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+:is(#glang-tip, .glang-page #transcript-lookup) button:enabled:hover { background: var(--gl-hover); }
+:is(#glang-tip, .glang-page #transcript-lookup) button[hidden] { display: none; }
+:is(#glang-tip, .glang-page #transcript-lookup) button:disabled { opacity: 0.55; cursor: default; }
+:is(#glang-tip, .glang-page #transcript-lookup) button:is(.glang-vocabulary-signin, .glang-save) {
+  border-color: var(--gl-primary);
+  background: var(--gl-primary);
+  color: var(--gl-on-accent);
+  font-weight: 600;
+}
+
+:is(#glang-tip, .glang-page #transcript-lookup) button.glang-vocabulary-signin { width: 100%; }
+:is(#glang-tip, .glang-page #transcript-lookup) button:is(.glang-vocabulary-signin, .glang-save):enabled:hover { background: var(--gl-primary-hover); }

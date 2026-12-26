@@ -1,10 +1,12 @@
 # GLang
 
-GLang helps you learn languages while watching videos in Chrome. It displays the original subtitles during playback and translates the current cue when you pause or open a lookup. Hover over a word or select a phrase to translate it. English lookups can also show definitions and pronunciation.
+GLang helps you learn languages while watching videos in Chrome. It displays the original subtitles during playback and translates the current cue when you pause or open a lookup. Hover over a word to look it up, or drag across words in a subtitle and release to translate the phrase. English lookups can also show definitions and pronunciation.
 
 Choose the subtitle and translation languages in the extension popup. GLang can detect available subtitle tracks or load a local `.srt` or `.vtt` file. Sign in to save words and phrases with their subtitle context, source page, and playback position. The Vocabulary page lets you search, filter, sort, and edit saved entries.
 
 With a timed subtitle track loaded, press **Alt+Shift+J** for the previous subtitle, **Alt+Shift+K** to replay the current subtitle, or **Alt+Shift+L** for the next subtitle on the video page. Between subtitles, replay starts the last line. Previous and next keep the player's current play or pause state.
+
+Choose **Open transcript** in the extension popup to search the current subtitle track in Chrome’s side panel. Click a timestamp to jump to that line, or click a word to look it up. Drag across several words in a line and release to translate the phrase. Save either lookup with the original subtitle and timestamp. The full transcript highlights and centers the current line as the video plays. Turn off **Follow playback** to read earlier subtitles, then use **Go to current cue** to return to the current line.
 
 Translation uses MyMemory and English dictionary lookups use DictionaryAPI.dev. Both require an internet connection.
 

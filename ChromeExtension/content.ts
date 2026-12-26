@@ -50,13 +50,16 @@ interface YoutubeCaptions {
   // Subtitle sources, in priority order: manual file > YouTube > <track>/TextTrack > intercepted file
   const src: Record<"manual" | "yt" | "track" | "url", SubtitleCue[] | null> = { manual: null, yt: null, track: null, url: null };
   let activeCues: SubtitleCue[] | null = null;
+  let transcriptRevision = 0;
+  let primaryMediaUrl = "";
+  let subtitleDiscoveryStart = 0;
 
   const seenUrls = new Set<string>();
   let ytLoadedKey: string | null = null;
   let ytLoadingKey: string | null = null;
   const ytFailed = new Set<string>();
   let ccTriedForVideo: string | null = null;
-  const trackSigs = new WeakMap<TextTrack, { len: number; cues: SubtitleCue[] }>();
+  let trackSigs = new WeakMap<TextTrack, { len: number; cues: SubtitleCue[] }>();
 
 
   chrome.storage.sync.get(DEFAULTS, (s) => {
@@ -352,6 +355,7 @@ interface YoutubeCaptions {
 
   // HLS: master playlist with subtitle renditions, or a subtitle media playlist of .vtt segments
   async function handleHls(url: string, text: string, label?: string) {
+    const discoveryStart = subtitleDiscoveryStart;
     const lines = text.split(/\r?\n/);
     const media = lines.filter((l) => l.startsWith("#EXT-X-MEDIA") && /TYPE=SUBTITLES/.test(l));
     if (media.length) {
@@ -362,6 +366,7 @@ interface YoutubeCaptions {
         if (seenUrls.has(u)) continue;
         seenUrls.add(u);
         const r = await bg({ type: "fetchText", url: u });
+        if (discoveryStart !== subtitleDiscoveryStart) return;
         if (r.ok) await handleHls(u, r.text, a.NAME);
       }
       return;
@@ -372,14 +377,14 @@ interface YoutubeCaptions {
     const all: SubtitleCue[] = [];
     let next = 0;
     const work = async () => {
-      while (next < Math.min(segs.length, 600)) {
+      while (discoveryStart === subtitleDiscoveryStart && next < Math.min(segs.length, 600)) {
         const i = next++;
         const r = await bg({ type: "fetchText", url: segs[i] });
         if (r.ok) all.push(...parseTimed(r.text));
       }
     };
     await Promise.all([work(), work(), work(), work()]);
-    addCandidate(url, finishCues(all), label);
+    if (discoveryStart === subtitleDiscoveryStart) addCandidate(url, finishCues(all), label);
   }
 
   // Content of a subtitle-like response (from the page itself or fetched by us)
@@ -392,7 +397,9 @@ interface YoutubeCaptions {
   async function handleSubUrl(url: string) {
     if (!url || seenUrls.has(url) || seenUrls.size > 80 || NOT_SUB_RE.test(url)) return;
     seenUrls.add(url);
+    const discoveryStart = subtitleDiscoveryStart;
     const r = await bg({ type: "fetchText", url });
+    if (discoveryStart !== subtitleDiscoveryStart) return;
     if (!r.ok) return log("could not fetch", url, r.error);
     await handleText(url, r.text);
   }
@@ -483,6 +490,7 @@ interface YoutubeCaptions {
     const key = vid + "|" + lang + "|" + kind;
     if (key === ytLoadedKey || key === ytLoadingKey || ytFailed.has(key)) return;
     ytLoadingKey = key;
+    const discoveryStart = subtitleDiscoveryStart;
 
     const asJson3 = new URL(u.href);
     asJson3.searchParams.set("fmt", "json3");
@@ -498,16 +506,18 @@ interface YoutubeCaptions {
     attempt(asJson3.href)
       .catch(() => attempt(u.href))
       .then((parsed) => {
+        if (discoveryStart !== subtitleDiscoveryStart || ytLoadingKey !== key || vid !== currentVideoId()) return;
         src.yt = parsed;
         ytLoadedKey = key;
         log("YouTube captions loaded:", parsed.length, "phrases");
       })
       .catch((err) => {
+        if (discoveryStart !== subtitleDiscoveryStart) return;
         ytFailed.add(key);
         log("could not load YouTube caption track, using live captions:", String(err));
       })
       .finally(() => {
-        if (ytLoadingKey === key) ytLoadingKey = null;
+        if (discoveryStart === subtitleDiscoveryStart && ytLoadingKey === key) ytLoadingKey = null;
       });
   }
 
@@ -519,6 +529,7 @@ interface YoutubeCaptions {
       return;
     }
     for (let i = entries.length - 1; i >= 0; i--) {
+      if (entries[i].startTime < subtitleDiscoveryStart) continue;
       const name = entries[i].name;
       if (IS_YT && name.includes("/api/timedtext")) {
         if (!src.yt && !ytLoadingKey) handleTimedtextUrl(name);
@@ -537,10 +548,13 @@ interface YoutubeCaptions {
     } else if (d.kind === "sub") handleSubUrl(d.url);
   });
 
-  chrome.runtime.onMessage.addListener((msg: FrameMessage | null) => {
+  chrome.runtime.onMessage.addListener((msg: FrameMessage | null, _sender, sendResponse) => {
     if (!msg) return;
     if (msg.type === "loadSubs" && primary) loadManual(msg.text, msg.name || "subtitles");
     else if (msg.type === "pickSub") applyPick(msg.id || null);
+    else if (msg.type === "getTranscript") sendResponse(getTranscript(msg.knownTrackId));
+    else if (msg.type === "getTranscriptCue") sendResponse(getTranscriptCue(msg.trackId, msg.index));
+    else if (msg.type === "seekTranscript") sendResponse(seekTranscript(msg.trackId, msg.index));
   });
 
   // Drag & drop a .srt/.vtt file onto the video
@@ -565,7 +579,8 @@ interface YoutubeCaptions {
 
   /* ---------------- overlay ---------------- */
 
-  let tipBox: HTMLDivElement, leaveTimer: number | undefined, suppressWordHover = false;
+  let tipBox: HTMLDivElement, leaveTimer: number | undefined;
+  let phraseDrag: ReturnType<typeof attachSubtitlePhraseDrag> | undefined;
 
   function buildOverlay() {
     overlay = document.createElement("div");
@@ -584,6 +599,13 @@ interface YoutubeCaptions {
     tipBox.className = "glang-tip-box";
     tip.append(tipBox);
     overlay.append(subtitleAttribution, enEl, trEl, tip);
+    phraseDrag = attachSubtitlePhraseDrag(enEl, {
+      onPhrase: (word, phrase) => void showWordTip(word, phrase, true),
+      onRangeStart: dismissTip,
+      onDragEnd: () => {
+        if (!overlay.matches(":hover")) scheduleOverlayLeave();
+      },
+    });
 
     // Clicks on our UI must not reach the player (pause / fullscreen toggles).
     ["click", "dblclick", "mousedown", "mouseup", "pointerdown", "pointerup"].forEach((ev) =>
@@ -599,80 +621,29 @@ interface YoutubeCaptions {
       }
     });
     overlay.addEventListener("mouseleave", () => {
-      if (suppressWordHover) return;
+      if (phraseDrag?.active) return;
       scheduleOverlayLeave();
     });
-    enEl.addEventListener("pointerdown", () => {
-      suppressWordHover = true;
-    });
-    window.addEventListener("pointerup", onSubtitlePointerUp, true);
     window.addEventListener("pointerdown", (event) => {
       if (event.target instanceof Node && !overlay.contains(event.target)) dismissTip();
     }, true);
-    document.addEventListener("selectionchange", highlightSelectedWords);
     applySettings();
   }
 
   function scheduleOverlayLeave() {
     clearTimeout(leaveTimer);
     leaveTimer = window.setTimeout(() => {
-      if (suppressWordHover || (overlay && overlay.matches(":hover"))) return;
+      if (phraseDrag?.active || (overlay && overlay.matches(":hover"))) return;
       if (primary && pausedByUs) void primary.play().catch(() => {});
       pausedByUs = false;
       dismissTip();
     }, 250);
   }
 
-  function selectedSubtitlePhrase() {
-    const sel = window.getSelection();
-    if (!sel || sel.isCollapsed || !sel.rangeCount || !enEl) return null;
-    const range = sel.getRangeAt(0);
-    if (!enEl.contains(range.startContainer) || !enEl.contains(range.endContainer)) return null;
-    const text = sel.toString().replace(/\s+/g, " ").trim();
-    if (text.split(/\s+/).length < 2) return null;
-    let rect = range.getBoundingClientRect();
-    return {
-      text,
-      anchor: {
-        getBoundingClientRect() {
-          const live = window.getSelection();
-          if (live && !live.isCollapsed && live.rangeCount) {
-            const liveRange = live.getRangeAt(0);
-            if (enEl.contains(liveRange.startContainer) && enEl.contains(liveRange.endContainer))
-              rect = liveRange.getBoundingClientRect();
-          }
-          return rect;
-        },
-      },
-    };
-  }
-
-  function highlightSelectedWords() {
-    if (!enEl) return;
-    const phrase = selectedSubtitlePhrase();
-    const range = phrase && window.getSelection()?.getRangeAt(0);
-    enEl.querySelectorAll(".glang-word").forEach((span) => {
-      span.classList.toggle("glang-word-selected", !!(range && range.intersectsNode(span)));
-    });
-  }
-
-  function onSubtitlePointerUp() {
-    if (!suppressWordHover) return;
-    suppressWordHover = false;
-    const phrase = selectedSubtitlePhrase();
-    if (phrase) void showWordTip(phrase.anchor, phrase.text, true);
-    if (overlay && !overlay.matches(":hover")) scheduleOverlayLeave();
-  }
-
   function dismissTip() {
     if (tip?.style.display !== "block") return;
     tip.style.display = "none";
     if (!shouldShowCueTranslation()) clearCueTranslation();
-  }
-
-  function clearSubtitleSelection() {
-    const selection = window.getSelection();
-    if (enEl && selection?.anchorNode && enEl.contains(selection.anchorNode)) selection.removeAllRanges();
   }
 
   function applySettings() {
@@ -707,22 +678,30 @@ interface YoutubeCaptions {
   }
 
   function renderEnglish(text: string) {
+    phraseDrag?.cancel();
     dismissTip();
     enEl.textContent = "";
-    text.split(/(\s+)/).forEach((part) => {
-      if (!part.trim()) {
-        enEl.append(part);
-        return;
+    const segmenter = new Intl.Segmenter(settings.source, { granularity: "word" });
+    for (const { segment, index, isWordLike } of segmenter.segment(text)) {
+      if (!isWordLike) {
+        enEl.append(segment);
+        continue;
       }
       const span = document.createElement("span");
       span.className = "glang-word";
-      span.textContent = part;
+      span.dataset.word = segment;
+      span.dataset.wordStart = String(index);
+      span.dataset.wordEnd = String(index + segment.length);
+      span.textContent = segment;
       span.addEventListener("mouseenter", () => {
-        if (suppressWordHover || selectedSubtitlePhrase()) return;
-        void showWordTip(span, part);
+        if (phraseDrag?.active || (tip.style.display === "block" && tipBox.dataset.kind === "phrase")) return;
+        void showWordTip(span, segment);
+      });
+      span.addEventListener("click", () => {
+        if (tip.style.display !== "block" || tipBox.dataset.kind === "phrase") void showWordTip(span, segment);
       });
       enEl.append(span);
-    });
+    }
   }
 
   async function showWordTip(span: Pick<Element, "getBoundingClientRect">, raw: string, phrase = false) {
@@ -762,6 +741,9 @@ interface YoutubeCaptions {
 
     const tags = document.createElement("div");
     tags.className = "glang-dict-tags";
+    const definitions = document.createElement("ul");
+    definitions.className = "glang-dict-definitions";
+    definitions.setAttribute("aria-label", "Definitions");
 
     const synonyms = document.createElement("div");
     synonyms.className = "glang-dict-synonyms";
@@ -779,7 +761,7 @@ interface YoutubeCaptions {
     btn.disabled = true;
     const details = document.createElement("div");
     details.className = "glang-dict-details";
-    details.append(tags, synonyms);
+    details.append(tags, definitions, synonyms);
 
     const actions = document.createElement("div");
     actions.className = "glang-dict-actions";
@@ -816,8 +798,9 @@ interface YoutubeCaptions {
     let info: TermInfo | null = null;
 
     const renderInfo = () => {
+      const meanings = info?.meanings ?? [];
       tags.textContent = "";
-      const parts = [...new Set((info?.meanings || []).map((m) => m.partOfSpeech).filter(Boolean))].slice(0, 4);
+      const parts = [...new Set(meanings.map((meaning) => meaning.partOfSpeech).filter(Boolean))].slice(0, 4);
       if (!parts.length) {
         const languageTag = document.createElement("span");
         languageTag.textContent = languageName(sourceLanguage);
@@ -830,8 +813,21 @@ interface YoutubeCaptions {
         });
       }
 
+      definitions.replaceChildren();
+      for (const { partOfSpeech, definition } of meanings) {
+        if (!definition) continue;
+        const item = document.createElement("li");
+        if (partOfSpeech) {
+          const label = document.createElement("strong");
+          label.textContent = partOfSpeech;
+          item.append(label, " · ");
+        }
+        item.append(definition);
+        definitions.append(item);
+      }
+
       synonyms.replaceChildren(synonymTitle);
-      const words = [...new Set((info?.meanings || []).flatMap((m) => m.synonyms || []))].slice(0, 5);
+      const words = [...new Set(meanings.flatMap((meaning) => meaning.synonyms || []))].slice(0, 5);
       synonyms.hidden = !words.length;
       words.forEach((value) => {
         const chip = document.createElement("span");
@@ -982,6 +978,7 @@ interface YoutubeCaptions {
   }
 
   function clearOverlay() {
+    phraseDrag?.cancel();
     if (enEl) enEl.textContent = "";
     if (trEl) trEl.textContent = "";
   }
@@ -1035,6 +1032,47 @@ interface YoutubeCaptions {
   function findCue(cues: SubtitleCue[], ms: number) {
     const index = findLastStartedCue(cues, ms);
     return index >= 0 && ms < cues[index].end ? index : -1;
+  }
+
+  function transcriptTrackId() {
+    return `${performance.timeOrigin}:${transcriptRevision}`;
+  }
+
+  function getTranscript(knownTrackId?: string): TranscriptState | null {
+    refreshActiveCues();
+    if (!settings.enabled || !primary?.isConnected || !activeCues?.length) return null;
+    const trackId = transcriptTrackId();
+    return {
+      trackId,
+      currentIndex: findCue(activeCues, primary.currentTime * 1000),
+      sourceLanguage: settings.source,
+      ...(knownTrackId === trackId ? {} : { cues: activeCues.map(({ start, text }) => ({ start, text })) }),
+    };
+  }
+
+  function getTranscriptCue(trackId: string, index: number): TranscriptCueContext | null {
+    refreshActiveCues();
+    if (!settings.enabled || !primary?.isConnected || trackId !== transcriptTrackId() || !Number.isInteger(index)) return null;
+    const cue = activeCues?.[index];
+    if (!cue) return null;
+    return {
+      context: cue.text,
+      videoTimeSeconds: cue.start / 1000,
+      sourceLanguage: settings.source,
+      targetLanguage: settings.target,
+      pageUrl: location.href,
+      pageTitle: document.title,
+    };
+  }
+
+  function seekTranscript(trackId: string, index: number) {
+    refreshActiveCues();
+    const video = primary;
+    if (!settings.enabled || !video?.isConnected || video.readyState < 1 || trackId !== transcriptTrackId()) return false;
+    const cue = Number.isInteger(index) ? activeCues?.[index] : undefined;
+    if (!cue || !Number.isFinite(cue.start) || cue.start < 0 || cue.start / 1000 >= video.duration) return false;
+    video.currentTime = cue.start / 1000;
+    return true;
   }
 
   function onSubtitleShortcut(event: KeyboardEvent) {
@@ -1100,6 +1138,7 @@ interface YoutubeCaptions {
     if (!overlay) return;
     const root = document.documentElement;
     if (!primary || !settings.enabled || !primary.isConnected) {
+      phraseDrag?.cancel();
       overlay.style.display = "none";
       root.classList.remove("glang-hide-native");
       clearCueTranslation();
@@ -1146,11 +1185,12 @@ interface YoutubeCaptions {
     viewerPaused = false;
     clearCueTranslation();
     dismissTip();
-    clearSubtitleSelection();
+    phraseDrag?.cancel();
     update();
   }
 
   function onPlayerSeeking() {
+    phraseDrag?.cancel();
     shownKey = "";
     clearCueTranslation();
     dismissTip();
@@ -1183,14 +1223,38 @@ interface YoutubeCaptions {
 
   function resetSources() {
     resetSubtitleAttribution();
+    subtitleDiscoveryStart = performance.now();
+    candidates.clear();
+    seenUrls.clear();
+    trackSigs = new WeakMap();
+    pickedId = activeId = null;
+    manualIsPick = false;
     src.yt = src.track = src.url = src.manual = null;
     activeCues = null;
+    transcriptRevision++;
     viewerPaused = false;
     clearCueTranslation();
     dismissTip();
     ytLoadedKey = ytLoadingKey = null;
     shownKey = "";
     clearOverlay();
+    report();
+  }
+
+  function onPlayerLoadStart() {
+    resetSubtitleAttribution();
+    const url = primary?.currentSrc || "";
+    if (!IS_YT && primaryMediaUrl && url && url !== primaryMediaUrl) resetSources();
+    primaryMediaUrl = url;
+  }
+
+  function refreshActiveCues() {
+    const next = src.manual || src.yt || src.track || src.url || null;
+    if (next === activeCues) return;
+    activeCues = next;
+    transcriptRevision++;
+    shownKey = "";
+    clearCueTranslation();
   }
 
   function tick() {
@@ -1202,29 +1266,23 @@ interface YoutubeCaptions {
       primary?.removeEventListener("play", onPlayerPlay);
       primary?.removeEventListener("seeking", onPlayerSeeking);
       primary?.removeEventListener("seeked", update);
-      primary?.removeEventListener("loadstart", resetSubtitleAttribution);
+      primary?.removeEventListener("loadstart", onPlayerLoadStart);
       resetSubtitleAttribution();
       pausedByUs = false;
       viewerPaused = false;
       clearCueTranslation();
       dismissTip();
       primary = v;
+      primaryMediaUrl = v?.currentSrc || "";
       primary?.addEventListener("pause", onPlayerPause);
       primary?.addEventListener("play", onPlayerPlay);
       primary?.addEventListener("seeking", onPlayerSeeking);
       primary?.addEventListener("seeked", update);
-      primary?.addEventListener("loadstart", resetSubtitleAttribution);
+      primary?.addEventListener("loadstart", onPlayerLoadStart);
+      if (hadVideo) resetSources();
       if (v) {
         log("video found", location.hostname);
         src.track = null;
-        if (hadVideo) {
-          // a different video replaced the old one: forget the old movie's subtitles
-          candidates.clear();
-          seenUrls.clear();
-          pickedId = null;
-          src.manual = null;
-          manualIsPick = false;
-        }
         reselect();
         shownKey = "";
         report();
@@ -1239,12 +1297,7 @@ interface YoutubeCaptions {
       scanTextTracks(primary);
     }
 
-    const next = src.manual || src.yt || src.track || src.url || null;
-    if (next !== activeCues) {
-      activeCues = next;
-      shownKey = "";
-      clearCueTranslation();
-    }
+    refreshActiveCues();
   }
 
   setInterval(tick, 1000);

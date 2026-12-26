@@ -94,7 +94,28 @@ interface SubtitleReport {
 }
 
 type FrameSubtitles = SubtitleReport & { frameId?: number };
-type FrameMessage = { type: "loadSubs"; text: string; name: string } | { type: "pickSub"; id: string | null };
+interface TranscriptState {
+  trackId: string;
+  currentIndex: number;
+  sourceLanguage: string;
+  cues?: { start: number; text: string }[];
+}
+
+interface TranscriptCueContext {
+  context: string;
+  videoTimeSeconds: number;
+  sourceLanguage: string;
+  targetLanguage: string;
+  pageUrl: string;
+  pageTitle: string;
+}
+
+type FrameMessage =
+  | { type: "loadSubs"; text: string; name: string }
+  | { type: "pickSub"; id: string | null }
+  | { type: "getTranscript"; knownTrackId?: string }
+  | { type: "getTranscriptCue"; trackId: string; index: number }
+  | { type: "seekTranscript"; trackId: string; index: number };
 type PageSubtitleMessage = { kind: "sub" | "yt"; url: string } | { kind: "subtext"; url: string; text: string };
 
 interface BackgroundMessages {

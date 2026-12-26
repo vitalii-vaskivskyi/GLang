@@ -1,0 +1,17 @@
+{
+  "description": "Build the GLang Chrome extension at the end of a Codex turn when its inputs have changed.",
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell.exe -NoProfile -Command \"node (Join-Path (git rev-parse --show-toplevel) '.codex/build-local-on-stop.cjs')\"",
+            "timeout": 120,
+            "statusMessage": "Checking for changes to the GLang Chrome extension"
+          }
+        ]
+      }
+    ]
+  }
+}

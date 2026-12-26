@@ -67,6 +67,16 @@ fileInput.addEventListener("change", async () => {
 
 // ---- list of subtitle files the page has loaded ----
 const subtitleSource = document.querySelector<HTMLSelectElement>("#found")!;
+const transcriptButton = document.querySelector<HTMLButtonElement>("#transcript")!;
+let transcriptWindowId: number | undefined;
+
+transcriptButton.addEventListener("click", () => {
+  if (transcriptWindowId === undefined) return;
+  void chrome.sidePanel.open({ windowId: transcriptWindowId }).catch(() => {
+    loadStatus.textContent = "Could not open the transcript";
+    loadStatus.title = loadStatus.textContent;
+  });
+});
 
 function sendToFrame(tabId: number, frameId: number | undefined, msg: FrameMessage) {
   chrome.tabs.sendMessage(tabId, msg, { frameId }, () => void chrome.runtime.lastError);
@@ -74,6 +84,8 @@ function sendToFrame(tabId: number, frameId: number | undefined, msg: FrameMessa
 
 async function showFound() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  transcriptWindowId = tab?.windowId;
+  transcriptButton.disabled = transcriptWindowId === undefined || !chrome.sidePanel?.open;
   const tabId = tab?.id;
   if (tabId === undefined) return;
   const all = await chrome.storage.session.get(null);

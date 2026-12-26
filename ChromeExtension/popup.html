@@ -82,6 +82,8 @@
   }
 
   button.action:hover { background: var(--gl-hover); }
+  button.action:disabled { opacity: 0.6; cursor: default; }
+  #transcript { grid-column: 1 / -1; }
   button.action.primary {
     border-color: var(--gl-primary);
     background: var(--gl-primary);
@@ -143,6 +145,7 @@
     </dl>
   </details>
   <div class="actions">
+    <button class="action" id="transcript" disabled>Open transcript</button>
     <button class="action" id="saved">Vocabulary</button>
     <button class="action primary" id="load" title="Load a subtitle file or drag it onto the video">Load .srt / .vtt</button>
   </div>
