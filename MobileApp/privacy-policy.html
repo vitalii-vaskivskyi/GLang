@@ -5,17 +5,29 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>GLang Android Privacy Policy</title>
   <style>
-    body { margin: 0; background: #f6f7fb; color: #20243a; font: 1rem/1.6 system-ui, sans-serif; }
-    main { max-width: 42rem; margin: auto; padding: 2rem 1.25rem 3rem; }
-    h1, h2 { line-height: 1.2; }
-    h2 { margin-top: 2rem; }
-    a { color: #513cbe; }
+    :root {
+      color-scheme: light dark;
+      --accent: light-dark(#13796f, #79dacc);
+      --accent-soft: light-dark(#e1f4ef, #203d3a);
+    }
+    body { margin: 0; background: Canvas; color: CanvasText; font: 1rem/1.6 system-ui, sans-serif; }
+    main { max-width: 70ch; margin: clamp(1rem, 5vw, 3rem) auto; padding: clamp(1rem, 5vw, 2.5rem); }
+    header { margin-bottom: 1.75rem; padding-bottom: 1.25rem; border-bottom: 1px solid light-dark(#dce4ef, #414c60); }
+    header p { margin-bottom: 0; }
+    h1, h2 { line-height: 1.2; font-weight: 650; }
+    h1 { margin: 0; font-size: clamp(1.9rem, 5vw, 2.75rem); letter-spacing: -.035em; text-wrap: balance; }
+    h2 { margin-top: 1.75rem; font-size: 1.3rem; }
+    a { color: var(--accent); text-underline-offset: .18em; overflow-wrap: anywhere; }
+    a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    .request { display: inline-block; padding: .6rem .9rem; border-radius: .55rem; background: var(--accent-soft); font-weight: 650; }
   </style>
 </head>
 <body>
   <main>
-    <h1>GLang Android Privacy Policy</h1>
-    <p>GLang for Android lets you manage the vocabulary saved to your GLang account. This policy covers the Android app.</p>
+    <header>
+      <h1>GLang Android Privacy Policy</h1>
+      <p>GLang for Android lets you manage the vocabulary saved to your GLang account. This policy covers the Android app.</p>
+    </header>
     <h2>Sign-in and saved vocabulary</h2>
     <p>Google and Firebase Authentication process sign-in. GLang receives your account email, a Firebase account ID, and the authentication tokens needed to access your vocabulary. The app keeps those tokens in Android’s secure storage. Signing out clears the app’s local session.</p>
     <p>GLang stores your saved terms, their languages and translations, context, source page titles and URLs, video timestamps, and save dates in Cloud Firestore. These records are linked to your Firebase account so you can access them in the Android app and the Chrome extension. You can edit and delete individual terms or occurrences in the app. Vocabulary stays associated with your account until you delete it or request account deletion.</p>
@@ -23,7 +35,7 @@
     <p>If you open a saved source, Android hands the link to your browser or to the app that handles that address. The destination’s privacy policy applies when you visit it.</p>
     <h2 id="account-deletion">Request account deletion</h2>
     <p>To request deletion of your GLang account and its saved vocabulary, send an email from the address you use for GLang. The request covers the Firebase account and vocabulary shared by the Android app and Chrome extension. We may ask you to verify that you own the account. You can make the request even if you have uninstalled the app.</p>
-    <p><a href="mailto:grozerthebest@gmail.com?subject=GLang%20account%20deletion">Request GLang account deletion</a></p>
+    <p><a class="request" href="mailto:grozerthebest@gmail.com?subject=GLang%20account%20deletion">Request GLang account deletion</a></p>
     <h2>Contact</h2>
     <p>For privacy questions or account requests, email <a href="mailto:grozerthebest@gmail.com">grozerthebest@gmail.com</a>.</p>
   </main>

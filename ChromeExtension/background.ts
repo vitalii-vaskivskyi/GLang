@@ -546,9 +546,9 @@ async function updateVocabularyEntry(id: string, update: BackgroundRequest<"upda
   const existing = await readVocabulary(id);
   if (!existing) throw new Error("Vocabulary entry not found.");
   const { entry, document } = existing;
-  if (typeof update.term !== "string") return entry;
-  const term = update.term.trim();
+  const term = typeof update.term === "string" ? update.term.trim() : entry.term;
   if (!term || term.length > 100) throw new Error("Term must be 1–100 characters.");
+  if (term === entry.term && !update.example) return entry;
   const lookupKey = vocabularyLookupKey(term, entry.sourceLanguage);
   const owner = documentOwner(document);
   const writes = [updateVocabularyDocument(document, {
@@ -563,6 +563,13 @@ async function updateVocabularyEntry(id: string, update: BackgroundRequest<"upda
       { delete: `${owner}/${VOCABULARY_KEYS}/${entry.lookupKey}` },
     );
   }
+  if (update.example) {
+    const exampleDocument = await readVocabularyDocument(VOCABULARY_EXAMPLES, update.example.id, owner);
+    if (!exampleDocument || firestoreText(exampleDocument, "entryId") !== id) {
+      throw new Error("Example not found.");
+    }
+    writes.push(updatedVocabularyExample(exampleDocument, update.example).write);
+  }
   try {
     await commitVocabularyChange(owner, id, writes);
   } catch (error) {
@@ -572,6 +579,39 @@ async function updateVocabularyEntry(id: string, update: BackgroundRequest<"upda
   return { ...entry, term, lookupKey };
 }
 
+function updatedVocabularyExample(document: FirestoreDocument, update: VocabularyExampleUpdate) {
+  const example = exampleFromDocument(document);
+  if (update.translation !== undefined) example.translation = requiredTranslation(update.translation);
+  if (typeof update.context === "string") example.context = update.context.trim().slice(0, 1000);
+  if (typeof update.pageTitle === "string") example.pageTitle = update.pageTitle.trim().slice(0, 300);
+  if (typeof update.url === "string") {
+    let url: URL;
+    try {
+      url = new URL(update.url.trim());
+      if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error();
+    } catch {
+      throw new Error("Enter a valid HTTP or HTTPS source URL.");
+    }
+    if (url.href.length > 2048) throw new Error("Source URL must be at most 2048 characters.");
+    example.url = url.href;
+  }
+  if (update.videoTimeSeconds !== undefined) {
+    const time = update.videoTimeSeconds;
+    if (!Number.isFinite(time) || time < 0 || time > Number.MAX_SAFE_INTEGER) {
+      throw new Error("Enter a valid video time.");
+    }
+    example.videoTimeSeconds = time;
+  }
+  const write = updateVocabularyDocument(document, {
+    translation: { stringValue: example.translation },
+    context: { stringValue: example.context },
+    pageTitle: { stringValue: example.pageTitle },
+    url: { stringValue: example.url },
+    videoTimeSeconds: { doubleValue: example.videoTimeSeconds },
+  });
+  return { example, write };
+}
+
 async function updateVocabularyExample(id: string, exampleId: string, update: VocabularyExampleUpdate) {
   const [existing, document] = await Promise.all([
     readVocabulary(id), readVocabularyDocument(VOCABULARY_EXAMPLES, exampleId),
@@ -579,15 +619,10 @@ async function updateVocabularyExample(id: string, exampleId: string, update: Vo
   if (!existing || !document || firestoreText(document, "entryId") !== id || documentOwner(document) !== documentOwner(existing.document)) {
     throw new Error("Example not found.");
   }
-  const example = exampleFromDocument(document);
-  if (update.translation !== undefined) example.translation = requiredTranslation(update.translation);
-  if (typeof update.context === "string") example.context = update.context.trim().slice(0, 1000);
+  const { example, write } = updatedVocabularyExample(document, update);
   await commitVocabularyChange(documentOwner(document), id, [
     updateVocabularyDocument(existing.document, {}, ["updatedAt"]),
-    updateVocabularyDocument(document, {
-      translation: { stringValue: example.translation },
-      context: { stringValue: example.context },
-    }),
+    write,
   ]);
   return example;
 }

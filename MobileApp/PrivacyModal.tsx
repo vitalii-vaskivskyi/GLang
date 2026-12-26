@@ -1,10 +1,13 @@
-import React from "react";
+import React, { useMemo } from "react";
 import { Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useTheme, type Palette } from "./vocabulary-ui/styles";
 import { config } from "./vocabularyConfig";
 
 const supportEmail = "grozerthebest@gmail.com";
 
 export function PrivacyModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   function requestDeletion() {
     const subject = encodeURIComponent("GLang account deletion");
     void Linking.openURL(`mailto:${supportEmail}?subject=${subject}`).catch(() => {
@@ -50,15 +53,15 @@ export function PrivacyModal({ visible, onClose }: { visible: boolean; onClose: 
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: Palette) => StyleSheet.create({
   backdrop: { flex: 1, justifyContent: "center", padding: 22, backgroundColor: "rgba(18, 20, 38, 0.48)" },
-  card: { width: "100%", maxWidth: 480, maxHeight: "85%", alignSelf: "center", backgroundColor: "#fff", borderRadius: 20, padding: 20 },
+  card: { width: "100%", maxWidth: 480, maxHeight: "85%", alignSelf: "center", backgroundColor: colors.surface, borderRadius: 20, padding: 20 },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 16, gap: 12 },
-  title: { flex: 1, fontSize: 22, fontWeight: "800", color: "#20243a" },
+  title: { flex: 1, fontSize: 22, fontWeight: "800", color: colors.ink },
   content: { flexShrink: 1 },
-  section: { fontSize: 17, fontWeight: "700", color: "#20243a", marginBottom: 8 },
-  paragraph: { color: "#515970", fontSize: 14, lineHeight: 21, marginBottom: 12 },
-  button: { minHeight: 44, justifyContent: "center", paddingHorizontal: 13, borderRadius: 10, backgroundColor: "#eeebfc" },
-  buttonText: { color: "#513cbe", fontWeight: "700" },
+  section: { fontSize: 17, fontWeight: "700", color: colors.ink, marginBottom: 8 },
+  paragraph: { color: colors.muted, fontSize: 14, lineHeight: 21, marginBottom: 12 },
+  button: { minHeight: 44, justifyContent: "center", paddingHorizontal: 13, borderRadius: 10, backgroundColor: colors.accentSoft },
+  buttonText: { color: colors.accent, fontWeight: "700" },
   action: { alignSelf: "flex-start", marginBottom: 10 },
 });

@@ -4,7 +4,7 @@ import { messageOf, parseVideoDuration, sourceAddress, validateTerm } from "../v
 import type { SavedWord, VocabularyStore } from "../vocabulary";
 import { EntryForm } from "./EntryForm";
 import type { TermDraft } from "./EntryForm";
-import { styles } from "./styles";
+import { useTheme } from "./styles";
 
 export type EntryDialog = { mode: "add" } | { mode: "edit"; entry: SavedWord };
 
@@ -18,6 +18,7 @@ type Props = {
 };
 
 export function EntryModal({ dialog, language, store, onClose, onChange, onAdd }: Props) {
+  const { styles } = useTheme();
   const entry = dialog.mode === "edit" ? dialog.entry : null;
   const [saving, setSaving] = useState(false);
 

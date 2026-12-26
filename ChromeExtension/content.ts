@@ -36,12 +36,16 @@ interface YoutubeCaptions {
   /* ---------------- state ---------------- */
 
   let overlay: HTMLDivElement, enEl: HTMLDivElement, trEl: HTMLDivElement, tip: HTMLDivElement;
+  let subtitleAttribution: HTMLDivElement | undefined;
+  let attributionShown = false;
+  let attributionTimer: number | undefined;
   let primary: HTMLVideoElement | null = null; // the main <video> of this frame
   let pausedByUs = false;
   let shownKey = "";
+  let shownCueText = "";
   let noticeUntil = 0;
   let viewerPaused = false;
-  let pausedCueRequest: { key: string } | null = null;
+  let cueTranslationRequest: { key: string } | null = null;
 
   // Subtitle sources, in priority order: manual file > YouTube > <track>/TextTrack > intercepted file
   const src: Record<"manual" | "yt" | "track" | "url", SubtitleCue[] | null> = { manual: null, yt: null, track: null, url: null };
@@ -70,9 +74,10 @@ interface YoutubeCaptions {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "sync") return;
     for (const k in changes) Object.assign(settings, { [k]: changes[k].newValue });
+    if (changes.enabled?.newValue === false) resetSubtitleAttribution();
     applySettings();
     shownKey = "";
-    clearPausedTranslation();
+    clearCueTranslation();
     dismissTip();
     update();
   });
@@ -565,6 +570,10 @@ interface YoutubeCaptions {
   function buildOverlay() {
     overlay = document.createElement("div");
     overlay.id = "glang-overlay";
+    subtitleAttribution = document.createElement("div");
+    subtitleAttribution.className = "glang-attribution";
+    subtitleAttribution.textContent = "Subtitles displayed by GLang";
+    subtitleAttribution.hidden = true;
     enEl = document.createElement("div");
     enEl.className = "glang-en";
     trEl = document.createElement("div");
@@ -574,7 +583,7 @@ interface YoutubeCaptions {
     tipBox = document.createElement("div");
     tipBox.className = "glang-tip-box";
     tip.append(tipBox);
-    overlay.append(enEl, trEl, tip);
+    overlay.append(subtitleAttribution, enEl, trEl, tip);
 
     // Clicks on our UI must not reach the player (pause / fullscreen toggles).
     ["click", "dblclick", "mousedown", "mouseup", "pointerdown", "pointerup"].forEach((ev) =>
@@ -656,7 +665,9 @@ interface YoutubeCaptions {
   }
 
   function dismissTip() {
-    if (tip) tip.style.display = "none";
+    if (tip?.style.display !== "block") return;
+    tip.style.display = "none";
+    if (!shouldShowCueTranslation()) clearCueTranslation();
   }
 
   function clearSubtitleSelection() {
@@ -679,6 +690,20 @@ interface YoutubeCaptions {
     overlay.style.left = r.left + r.width / 2 + "px";
     overlay.style.width = Math.max(200, r.width * 0.8) + "px";
     overlay.style.bottom = window.innerHeight - r.bottom + r.height * 0.1 + "px";
+  }
+
+  function showSubtitleAttribution() {
+    const label = subtitleAttribution;
+    if (!label || attributionShown) return;
+    attributionShown = true;
+    label.hidden = false;
+    attributionTimer = window.setTimeout(() => { label.hidden = true; }, 3000);
+  }
+
+  function resetSubtitleAttribution() {
+    clearTimeout(attributionTimer);
+    attributionShown = false;
+    if (subtitleAttribution) subtitleAttribution.hidden = true;
   }
 
   function renderEnglish(text: string) {
@@ -786,6 +811,7 @@ interface YoutubeCaptions {
     actions.append(signIn, btn, viewBtn, removeBtn);
     tipBox.append(header, translation, details, vocabularyNote, actions);
     tip.style.display = "block";
+    updateCueTranslation();
 
     let info: TermInfo | null = null;
 
@@ -965,7 +991,7 @@ interface YoutubeCaptions {
     noticeUntil = Date.now() + 3000;
     shownKey = "";
     enEl.textContent = text;
-    clearPausedTranslation();
+    clearCueTranslation();
     dismissTip();
   }
 
@@ -1006,21 +1032,32 @@ interface YoutubeCaptions {
     return ans >= 0 && ms < cues[ans].end ? ans : -1;
   }
 
-  function clearPausedTranslation() {
-    pausedCueRequest = null;
+  function clearCueTranslation() {
+    cueTranslationRequest = null;
     if (trEl) trEl.textContent = "";
   }
 
-  function showPausedTranslation(key: string, text: string) {
-    if (pausedCueRequest?.key === key) return;
+  function shouldShowCueTranslation() {
+    return settings.enabled && settings.showTranslation && !!primary?.isConnected && !primary.seeking &&
+      !primary.ended && (tip?.style.display === "block" || (viewerPaused && primary.paused));
+  }
+
+  function updateCueTranslation() {
+    const key = shownKey;
+    const text = shownCueText;
+    if (!key || !text || !shouldShowCueTranslation()) {
+      if (cueTranslationRequest) clearCueTranslation();
+      return;
+    }
+    if (cueTranslationRequest?.key === key) return;
     const request = { key };
-    pausedCueRequest = request;
+    cueTranslationRequest = request;
     trEl.textContent = "Translating…";
     void translateText(text).then((reply) => {
-      if (pausedCueRequest !== request || !viewerPaused || !primary?.paused || primary.seeking ||
-          !settings.enabled || !settings.showTranslation || shownKey !== key) return;
+      if (cueTranslationRequest !== request || shownKey !== key || !shouldShowCueTranslation()) return;
       trEl.textContent = reply.ok ? reply.result :
         "Translation unavailable" + (reply.error ? ": " + reply.error : ".");
+      if (reply.ok && reply.result.trim()) showSubtitleAttribution();
     });
   }
 
@@ -1030,15 +1067,19 @@ interface YoutubeCaptions {
     if (!primary || !settings.enabled || !primary.isConnected) {
       overlay.style.display = "none";
       root.classList.remove("glang-hide-native");
-      clearPausedTranslation();
+      clearCueTranslation();
       dismissTip();
       return;
     }
     overlay.style.display = "";
     placeOverlay(primary);
-    if (pausedByUs || Date.now() < noticeUntil) return;
+    if (Date.now() < noticeUntil) return;
     if (primary.seeking) {
-      clearPausedTranslation();
+      clearCueTranslation();
+      return;
+    }
+    if (pausedByUs && shownKey) {
+      updateCueTranslation();
       return;
     }
 
@@ -1051,15 +1092,13 @@ interface YoutubeCaptions {
 
     if (key !== shownKey) {
       shownKey = key;
-      clearPausedTranslation();
+      shownCueText = text;
+      clearCueTranslation();
       if (text) renderEnglish(text);
       else clearOverlay();
     }
-    if (text && viewerPaused && primary.paused && !primary.ended && settings.showTranslation) {
-      showPausedTranslation(key, text);
-    } else if (pausedCueRequest) {
-      clearPausedTranslation();
-    }
+    if (text && settings.showEnglish) showSubtitleAttribution();
+    updateCueTranslation();
   }
 
   function onPlayerPause() {
@@ -1070,14 +1109,15 @@ interface YoutubeCaptions {
   function onPlayerPlay() {
     pausedByUs = false;
     viewerPaused = false;
-    clearPausedTranslation();
+    clearCueTranslation();
     dismissTip();
     clearSubtitleSelection();
     update();
   }
 
   function onPlayerSeeking() {
-    clearPausedTranslation();
+    shownKey = "";
+    clearCueTranslation();
     dismissTip();
   }
 
@@ -1107,10 +1147,11 @@ interface YoutubeCaptions {
   }
 
   function resetSources() {
+    resetSubtitleAttribution();
     src.yt = src.track = src.url = src.manual = null;
     activeCues = null;
     viewerPaused = false;
-    clearPausedTranslation();
+    clearCueTranslation();
     dismissTip();
     ytLoadedKey = ytLoadingKey = null;
     shownKey = "";
@@ -1126,15 +1167,18 @@ interface YoutubeCaptions {
       primary?.removeEventListener("play", onPlayerPlay);
       primary?.removeEventListener("seeking", onPlayerSeeking);
       primary?.removeEventListener("seeked", update);
+      primary?.removeEventListener("loadstart", resetSubtitleAttribution);
+      resetSubtitleAttribution();
       pausedByUs = false;
       viewerPaused = false;
-      clearPausedTranslation();
+      clearCueTranslation();
       dismissTip();
       primary = v;
       primary?.addEventListener("pause", onPlayerPause);
       primary?.addEventListener("play", onPlayerPlay);
       primary?.addEventListener("seeking", onPlayerSeeking);
       primary?.addEventListener("seeked", update);
+      primary?.addEventListener("loadstart", resetSubtitleAttribution);
       if (v) {
         log("video found", location.hostname);
         src.track = null;
@@ -1164,7 +1208,7 @@ interface YoutubeCaptions {
     if (next !== activeCues) {
       activeCues = next;
       shownKey = "";
-      clearPausedTranslation();
+      clearCueTranslation();
     }
   }
 

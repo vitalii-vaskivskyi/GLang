@@ -2,7 +2,7 @@ import React from "react";
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, Text, TextInput, View } from "react-native";
 import type { Occurrence, OccurrenceEdit, SavedWord } from "../vocabulary";
 import { languageName } from "../vocabularyConfig";
-import { colors, styles } from "./styles";
+import { useTheme } from "./styles";
 import type { VocabularyFilter } from "./VocabularyFilterModal";
 import { WordCard } from "./WordCard";
 
@@ -33,6 +33,7 @@ export function VocabularyList({
   items, category, selectedPageTitle, search, page, totalPages, totalCount, loading, refreshing, error,
   busyId, refresh, changeSearch, changePage, openFilter, startAdding, startEditingWord, deleteWord, updateOccurrence, deleteOccurrence,
 }: Props) {
+  const { colors, styles } = useTheme();
   return (
     <FlatList
       data={loading || error ? [] : items}
@@ -42,7 +43,7 @@ export function VocabularyList({
       ItemSeparatorComponent={() => <View style={styles.itemSeparator} />}
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={styles.content}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.accent} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.accent} colors={[colors.accent]} progressBackgroundColor={colors.surface} />}
       ListHeaderComponent={
         <View>
           <View style={styles.headingRow}>

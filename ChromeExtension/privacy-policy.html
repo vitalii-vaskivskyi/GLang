@@ -5,58 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Privacy policy for the GLang Chrome extension.">
   <title>GLang Privacy Policy</title>
-  <style>
-    :root {
-      color-scheme: dark;
-      --bg: #0b1020;
-      --line: rgba(148, 163, 184, .17);
-      --text: #f8fafc;
-      --muted: #aab6c9;
-      --purple: #a78bfa;
-    }
-    * { box-sizing: border-box; }
-    html { scroll-behavior: smooth; }
-    body {
-      margin: 0;
-      color: var(--text);
-      background:
-        radial-gradient(ellipse at 75% 4%, rgba(99, 102, 241, .16), transparent 34rem),
-        radial-gradient(ellipse at 0% 50%, rgba(34, 211, 238, .06), transparent 34rem),
-        var(--bg);
-      font: 16px/1.6 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-    }
-    a { color: inherit; }
-    .wrap { width: min(1120px, calc(100% - 40px)); margin: 0 auto; }
-    .topbar { display: flex; align-items: center; justify-content: space-between; min-height: 82px; border-bottom: 1px solid var(--line); }
-    .brand { display: inline-flex; align-items: center; gap: 11px; font-size: 19px; font-weight: 750; letter-spacing: -.03em; text-decoration: none; }
-    .brand img { width: 38px; height: 38px; border-radius: 11px; }
-    .nav { display: flex; align-items: center; gap: 24px; color: var(--muted); font-size: 14px; }
-    .nav a, .footer a { text-decoration: none; }
-    .nav a:hover, .footer a:hover { color: var(--text); }
-    main { max-width: 800px; margin: 0 auto; padding: 72px 0 76px; }
-    .eyebrow { margin: 0 0 15px; color: #ddd6fe; font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
-    h1 { margin: 0; font-size: clamp(42px, 6vw, 60px); font-weight: 760; line-height: 1.04; letter-spacing: -.065em; }
-    h1 span { color: var(--purple); }
-    h2 { margin: 38px 0 10px; font-size: 21px; line-height: 1.3; letter-spacing: -.025em; }
-    p, ul { margin: 12px 0; }
-    li + li { margin-top: 9px; }
-    .updated { margin: 13px 0 28px; color: #8491a6; font-size: 13px; }
-    main a { color: #c4b5fd; text-underline-offset: 3px; }
-    strong { color: #fff; }
-    .footer { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 22px 0 30px; border-top: 1px solid var(--line); color: #8491a6; font-size: 13px; }
-    .footer-links { display: flex; gap: 18px; }
-    .footer a { color: var(--muted); }
-    @media (max-width: 520px) {
-      .wrap { width: min(100% - 28px, 1120px); }
-      .topbar { min-height: 68px; }
-      .nav { gap: 13px; font-size: 12px; }
-      .brand { gap: 8px; font-size: 17px; }
-      .brand img { width: 32px; height: 32px; }
-      main { padding: 52px 0 62px; }
-      .footer { align-items: flex-start; flex-direction: column; }
-    }
-    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
-  </style>
+  <link rel="icon" href="./icons/icon32.png">
+  <link rel="stylesheet" href="../site.css">
 </head>
 <body>
   <div class="wrap">
@@ -72,16 +22,15 @@
       </nav>
     </header>
 
-    <main>
-      <p class="eyebrow">GLang · Transparency</p>
-      <h1>Privacy <span>policy.</span></h1>
+    <main class="policy">
+      <h1>Privacy policy</h1>
       <p class="updated">Last updated: December 7, 2026</p>
 
     <p>GLang is a Chrome extension for learning languages from video subtitles. This policy explains what information GLang processes, how it is used, and which service providers receive it.</p>
 
     <h2>Information GLang processes</h2>
     <ul>
-      <li><strong>Subtitle translations:</strong> GLang reads subtitles for the overlay. When you pause with subtitle translation enabled, GLang sends the current cue and the selected languages to MyMemory. Hovering over a word or selecting a phrase sends that text for translation.</li>
+      <li><strong>Subtitle translations:</strong> GLang reads subtitles for the overlay. With cue translation enabled, pausing the video or opening a word or phrase lookup sends the current cue and selected languages to MyMemory. A lookup also sends the selected word or phrase for translation.</li>
       <li><strong>Word lookups:</strong> When you request a lookup, the selected English word is sent to DictionaryAPI.dev for available definitions and pronunciation.</li>
       <li><strong>Personal vocabulary:</strong> When you choose to save a term while signed in, GLang saves the term, language, translation, subtitle example, source page title and URL, video position, and save time to Firebase Cloud Firestore. The signed-in Firebase account identifier associates the entry with your vocabulary.</li>
       <li><strong>Sign-in information:</strong> When you choose Google sign-in, Google and Firebase Authentication process the sign-in flow. GLang receives your account email and authentication tokens needed to access your vocabulary. Tokens are held in Chrome session storage for the active browser session.</li>

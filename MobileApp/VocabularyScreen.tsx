@@ -7,9 +7,10 @@ import type { EntryDialog } from "./vocabulary-ui/EntryModal";
 import { VocabularyFilterModal } from "./vocabulary-ui/VocabularyFilterModal";
 import type { VocabularyFilter } from "./vocabulary-ui/VocabularyFilterModal";
 import { VocabularyList } from "./vocabulary-ui/VocabularyList";
-import { styles } from "./vocabulary-ui/styles";
+import { useTheme } from "./vocabulary-ui/styles";
 
 export default function VocabularyScreen({ store }: { store: VocabularyStore }) {
+  const { styles } = useTheme();
   const [results, setResults] = useState<Results>({ items: [], pageTitles: [], totalPages: 1, totalCount: 0 });
   const [category, setCategory] = useState("en");
   const [search, setSearch] = useState("");

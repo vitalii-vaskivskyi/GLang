@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { languages } from "../vocabularyConfig";
-import { styles } from "./styles";
+import { useTheme } from "./styles";
 
 export type VocabularyFilter = "page" | "language";
 
@@ -14,6 +14,7 @@ type Props = {
 };
 
 export function VocabularyFilterModal({ filter, pageTitles, selection, onClose, onSelect }: Props) {
+  const { styles } = useTheme();
   const [filterSearch, setFilterSearch] = useState("");
   const filterOptions = filter === "language"
     ? languages

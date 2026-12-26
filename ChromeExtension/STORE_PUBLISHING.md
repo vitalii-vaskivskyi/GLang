@@ -12,7 +12,7 @@ Draft listing text and privacy disclosures for the Chrome Web Store Developer Da
 
   GLang helps you learn languages while watching videos in Chrome. It finds available subtitle tracks, displays translations, and lets you explore individual words without leaving the video.
 
-  - Pause to translate the current subtitle. Hover over a word or select a phrase to translate it.
+  - Translate the current subtitle by pausing or opening a word or phrase lookup.
   - Hover over a word to see dictionary definitions and pronunciation when available.
   - Load a subtitle file from your device when a player does not expose a subtitle track.
   - Save terms with their translation, subtitle context, page title, video position, and source page to your private GLang vocabulary.

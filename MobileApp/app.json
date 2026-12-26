@@ -4,7 +4,7 @@
     "slug": "glang",
     "version": "1.0.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
     "newArchEnabled": true,
     "ios": {
@@ -15,7 +15,7 @@
       "package": "com.glang",
       "adaptiveIcon": {
         "foregroundImage": "./assets/android-icon.png",
-        "backgroundColor": "#4f39d2"
+        "backgroundColor": "#13796f"
       },
       "blockedPermissions": [
         "android.permission.READ_EXTERNAL_STORAGE",
@@ -30,7 +30,7 @@
         {
           "image": "./assets/android-icon.png",
           "imageWidth": 180,
-          "backgroundColor": "#4f39d2"
+          "backgroundColor": "#13796f"
         }
       ]
     ],

@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import type { Occurrence, OccurrenceEdit, SavedWord } from "../vocabulary";
 import { formatTime, openSource } from "./source";
-import { colors, styles } from "./styles";
+import { useTheme } from "./styles";
 import { OccurrenceEditModal } from "./OccurrenceEditModal";
 
 type Props = {
@@ -15,6 +15,7 @@ type Props = {
 };
 
 export function WordCard({ item, busyId, startEditingWord, deleteWord, updateOccurrence, deleteOccurrence }: Props) {
+  const { colors, styles } = useTheme();
   const [expanded, setExpanded] = useState(false);
   const [editingOccurrence, setEditingOccurrence] = useState<Occurrence | null>(null);
   const [savingOccurrence, setSavingOccurrence] = useState(false);
@@ -116,6 +117,7 @@ export function WordCard({ item, busyId, startEditingWord, deleteWord, updateOcc
 }
 
 function PencilIcon() {
+  const { styles } = useTheme();
   return (
     <View style={styles.pencilIcon}>
       <View style={styles.pencilBody} />
@@ -125,6 +127,7 @@ function PencilIcon() {
 }
 
 function TrashIcon() {
+  const { styles } = useTheme();
   return (
     <View style={styles.trashIcon}>
       <View style={styles.trashHandle} />

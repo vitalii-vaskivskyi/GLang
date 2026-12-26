@@ -3,7 +3,7 @@ import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Modal, Platfo
 import { parseVideoDuration } from "../vocabulary";
 import type { Occurrence, OccurrenceEdit } from "../vocabulary";
 import { formatTime } from "./source";
-import { colors, styles } from "./styles";
+import { useTheme } from "./styles";
 
 type Props = {
   word: string;
@@ -14,6 +14,7 @@ type Props = {
 };
 
 export function OccurrenceEditModal({ word, occurrence, saving, onClose, onSave }: Props) {
+  const { colors, styles } = useTheme();
   const [pageTitle, setPageTitle] = useState(occurrence.pageTitle ?? "");
   const [url, setUrl] = useState(occurrence.url ?? "");
   const [translation, setTranslation] = useState(occurrence.translation ?? "");

@@ -3,6 +3,7 @@ import { StatusBar } from "expo-status-bar";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -19,6 +20,7 @@ import type { Account } from "./firebaseAuth";
 import { firestoreVocabulary } from "./firestoreVocabulary";
 import { PrivacyModal } from "./PrivacyModal";
 import { messageOf } from "./vocabulary";
+import { useTheme, type Palette } from "./vocabulary-ui/styles";
 import { config } from "./vocabularyConfig";
 import VocabularyScreen from "./VocabularyScreen";
 
@@ -42,6 +44,8 @@ export default function App() {
 }
 
 function AppContent() {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const [account, setAccount] = useState<Account | null>(null);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -103,15 +107,18 @@ function AppContent() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar style="dark" />
+      <StatusBar style="auto" />
       <View style={styles.topBar}>
-        <Text style={styles.brand}>GLang</Text>
+        <View style={styles.brandRow}>
+          <Image source={require("./assets/icon.png")} style={styles.brandIcon} accessible={false} />
+          <Text style={styles.brand}>GLang</Text>
+        </View>
         <Pressable accessibilityRole="button" onPress={() => setShowPrivacy(true)} style={styles.button}>
           <Text style={styles.buttonText}>Privacy and account</Text>
         </Pressable>
       </View>
       {!ready ? (
-        <ActivityIndicator style={styles.spinner} color="#5a45d6" accessibilityLabel="Checking account" />
+        <ActivityIndicator style={styles.spinner} color={colors.accent} accessibilityLabel="Checking account" />
       ) : account && store ? (
         <>
           <View style={styles.accountBar}>
@@ -139,9 +146,9 @@ function AppContent() {
             ) : null}
             {config.emulators ? (
               <>
-                <TextInput style={styles.input} value={email} onChangeText={setEmail} placeholder="Test email"
+                <TextInput style={styles.input} value={email} onChangeText={setEmail} placeholder="Test email" placeholderTextColor={colors.placeholder}
                   keyboardType="email-address" autoCapitalize="none" autoCorrect={false} accessibilityLabel="Test email" />
-                <TextInput style={styles.input} value={password} onChangeText={setPassword} placeholder="Password"
+                <TextInput style={styles.input} value={password} onChangeText={setPassword} placeholder="Password" placeholderTextColor={colors.placeholder}
                   secureTextEntry accessibilityLabel="Test password" onSubmitEditing={() => signInLocally(false)} />
                 <View style={styles.actions}>
                   <Pressable accessibilityRole="button" disabled={busy} style={styles.primary} onPress={() => signInLocally(false)}>
@@ -153,7 +160,7 @@ function AppContent() {
                 </View>
               </>
             ) : null}
-            {busy ? <ActivityIndicator color="#5a45d6" accessibilityLabel="Signing in" /> : null}
+            {busy ? <ActivityIndicator color={colors.accent} accessibilityLabel="Signing in" /> : null}
             {accountError ? <Text style={styles.error} accessibilityRole="alert">{accountError}</Text> : null}
           </ScrollView>
         </KeyboardAvoidingView>
@@ -163,23 +170,25 @@ function AppContent() {
   );
 }
 
-const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: "#f6f7fb" },
+const createStyles = (colors: Palette) => StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: colors.background },
   screen: { flex: 1 },
-  topBar: { paddingHorizontal: 22, paddingVertical: 10, flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 },
-  brand: { fontSize: 20, fontWeight: "800", color: "#20243a" },
-  accountBar: { paddingHorizontal: 22, paddingBottom: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
-  label: { flex: 1, color: "#646a80", fontSize: 13 },
-  button: { minHeight: 40, justifyContent: "center", paddingHorizontal: 13, borderRadius: 10, backgroundColor: "#eeebfc" },
-  buttonText: { color: "#513cbe", fontWeight: "700" },
-  primary: { minHeight: 44, paddingHorizontal: 14, justifyContent: "center", alignItems: "center", borderRadius: 10, backgroundColor: "#5a45d6" },
+  topBar: { paddingHorizontal: 22, paddingVertical: 10, flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.line },
+  brandRow: { flexDirection: "row", alignItems: "center", gap: 9 },
+  brandIcon: { width: 29, height: 29, borderRadius: 7 },
+  brand: { fontSize: 20, fontWeight: "800", color: colors.ink },
+  accountBar: { paddingHorizontal: 22, paddingVertical: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
+  label: { flex: 1, color: colors.muted, fontSize: 13 },
+  button: { minHeight: 40, justifyContent: "center", paddingHorizontal: 13, borderRadius: 10, backgroundColor: colors.accentSoft },
+  buttonText: { color: colors.accent, fontWeight: "700" },
+  primary: { minHeight: 44, paddingHorizontal: 14, justifyContent: "center", alignItems: "center", borderRadius: 10, backgroundColor: colors.primary },
   primaryText: { color: "white", fontWeight: "700" },
-  signIn: { padding: 22, gap: 14 },
-  heading: { color: "#20243a", fontSize: 32, fontWeight: "800" },
-  description: { color: "#646a80", lineHeight: 21, fontSize: 14 },
+  signIn: { padding: 22, paddingTop: 32, gap: 14, width: "100%", maxWidth: 480, alignSelf: "center" },
+  heading: { color: colors.ink, fontSize: 34, fontWeight: "800", letterSpacing: -1.2 },
+  description: { color: colors.muted, lineHeight: 21, fontSize: 14 },
   panel: { paddingHorizontal: 22 },
-  input: { minHeight: 44, borderRadius: 10, borderWidth: 1, borderColor: "#dadce9", backgroundColor: "white", paddingHorizontal: 12, color: "#20243a" },
+  input: { minHeight: 44, borderRadius: 10, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface, paddingHorizontal: 12, color: colors.ink },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  error: { color: "#932c38", fontSize: 13, lineHeight: 19 },
+  error: { color: colors.red, fontSize: 13, lineHeight: 19 },
   spinner: { marginTop: 32 },
 });

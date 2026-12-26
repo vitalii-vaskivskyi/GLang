@@ -1,0 +1,84 @@
+.glang-page,
+#glang-overlay {
+  color-scheme: light dark;
+  --gl-background: #f4f6fa;
+  --gl-surface: #fff;
+  --gl-hover: #edf0f3;
+  --gl-text: #202124;
+  --gl-muted: #5f6368;
+  --gl-divider: #e0e3e7;
+  --gl-outline: #747980;
+  --gl-accent: #13796f;
+  --gl-primary: #13796f;
+  --gl-primary-hover: #0e655c;
+  --gl-on-accent: #fff;
+  --gl-accent-soft: #e1f4ef;
+  --gl-danger: #a50e0e;
+  --gl-danger-soft: #fce8e6;
+  --gl-shadow: rgba(32, 33, 36, 0.18);
+  --gl-control-radius: 8px;
+  --gl-panel-radius: 12px;
+  --gl-font: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  .glang-page,
+  #glang-overlay {
+    --gl-background: #202124;
+    --gl-surface: #292a2d;
+    --gl-hover: #35363a;
+    --gl-text: #e8eaed;
+    --gl-muted: #bdc1c6;
+    --gl-divider: #43464a;
+    --gl-outline: #8a9097;
+    --gl-accent: #79dacc;
+    --gl-accent-soft: #203d3a;
+    --gl-danger: #f2b8b5;
+    --gl-danger-soft: #482b2b;
+    --gl-shadow: rgba(0, 0, 0, 0.4);
+  }
+}
+
+.glang-page,
+.glang-page body {
+  background: var(--gl-background);
+  color: var(--gl-text);
+}
+
+.glang-page :focus-visible,
+#glang-overlay :focus-visible {
+  outline: 2px solid var(--gl-accent);
+  outline-offset: 2px;
+}
+
+.glang-page button,
+.glang-page select,
+.glang-page input,
+.glang-page textarea {
+  font: inherit;
+}
+
+.glang-page input:where([type="checkbox"], [type="radio"], [type="range"]) {
+  accent-color: var(--gl-accent);
+}
+
+.glang-page input:where([type="checkbox"], [type="radio"], [type="range"]):enabled,
+.glang-page select:enabled {
+  cursor: pointer;
+}
+
+.glang-page select {
+  border: 1px solid var(--gl-outline);
+  border-radius: var(--gl-control-radius);
+  background-color: var(--gl-surface);
+  color: var(--gl-text);
+}
+
+.glang-page select:enabled:hover {
+  border-color: var(--gl-accent);
+}
+
+.glang-page select:disabled {
+  border-color: var(--gl-divider);
+  color: var(--gl-muted);
+}

@@ -78,7 +78,7 @@ interface VocabularyMatch {
   error?: string;
 }
 
-type VocabularyExampleUpdate = Partial<Pick<VocabularyExample, "translation" | "context">>;
+type VocabularyExampleUpdate = Partial<Pick<VocabularyExample, "translation" | "context" | "url" | "pageTitle" | "videoTimeSeconds">>;
 type FirebaseUser = { uid: string; email?: string };
 
 interface TermInfo {
@@ -111,7 +111,10 @@ interface BackgroundMessages {
   openVocabulary: [{ term: string; sourceLanguage: string }, unknown];
   listVocabulary: [{ params: VocabularyQuery }, VocabularyPage];
   listVocabularyPageTitles: [{ sourceLanguage: string; cursor: VocabularyCursor | null }, VocabularyPageTitles];
-  updateVocabulary: [{ id: string; update: Partial<Pick<VocabularyEntry, "term">> }, { entry: VocabularyEntry }];
+  updateVocabulary: [{
+    id: string;
+    update: { term?: string; example?: VocabularyExampleUpdate & { id: string } };
+  }, { entry: VocabularyEntry }];
   updateVocabularyExample: [{ entryId: string; exampleId: string; update: VocabularyExampleUpdate }, { example: VocabularyExample }];
   deleteVocabularyExample: [{ entryId: string | null; exampleId: string }, { removed: boolean }];
   deleteVocabulary: [{ id: string }, { removed: boolean }];

@@ -6,7 +6,7 @@ GLang is a Chrome extension for learning languages from video subtitles. This po
 
 ## Information processed
 
-- **Subtitle translations:** GLang reads subtitles for the overlay. When you pause with subtitle translation enabled, GLang sends the current cue and the selected languages to MyMemory. Hovering over a word or selecting a phrase sends that text for translation.
+- **Subtitle translations:** GLang reads subtitles for the overlay. With cue translation enabled, pausing the video or opening a word or phrase lookup sends the current cue and selected languages to MyMemory. A lookup also sends the selected word or phrase for translation.
 - **Word lookups:** When the user requests a lookup, the selected English word is sent to DictionaryAPI.dev for available definitions and pronunciation.
 - **Personal vocabulary:** When the user chooses to save a term while signed in, GLang saves the term, language, translation, subtitle example, source page title and URL, video position, and save time to Firebase Cloud Firestore. The signed-in Firebase account identifier associates the entry with that user's vocabulary.
 - **Sign-in information:** When the user chooses Google sign-in, Google and Firebase Authentication process the sign-in flow. GLang receives the account email and authentication tokens needed to access that user's vocabulary. Tokens are held in Chrome session storage for the active browser session.

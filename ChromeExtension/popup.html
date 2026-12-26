@@ -1,157 +1,108 @@
 <!doctype html>
-<html>
+<html lang="en" class="glang-page">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="theme.css">
 <style>
-  :root {
-    color-scheme: dark;
-    --bg: #111827;
-    --panel: #172033;
-    --panel-hover: #1d2942;
-    --border: rgba(148, 163, 184, 0.16);
-    --text: #f8fafc;
-    --muted: #9aa8bd;
-    --accent: #8b5cf6;
-    --accent-strong: #a78bfa;
-  }
   * { box-sizing: border-box; }
+
   body {
     width: 300px;
     max-width: 100%;
     margin: 0;
-    padding: 10px;
-    color: var(--text);
-    background:
-      radial-gradient(circle at top right, rgba(139, 92, 246, 0.16), transparent 42%),
-      var(--bg);
-    font: 13px/1.45 Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+    padding: 10px 12px;
+    font: 13px/1.4 var(--gl-font);
   }
-  .header {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 8px;
-  }
-  .logo {
-    display: grid;
-    flex-shrink: 0;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    border: 1px solid rgba(167, 139, 250, 0.28);
-    border-radius: 10px;
-    background: linear-gradient(135deg, #8b5cf6, #6366f1);
-    box-shadow: 0 8px 22px rgba(99, 102, 241, 0.24);
-    font-size: 16px;
-  }
-  h1 { margin: 0; font-size: 16px; letter-spacing: -0.2px; }
-  .subtitle { margin-top: 1px; color: var(--muted); font-size: 11px; }
-  .header .heading { min-width: 0; }
-  #status { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+  .header { display: flex; align-items: center; gap: 7px; min-width: 0; margin-bottom: 8px; }
+  .header img { width: 23px; height: 23px; }
+  h1 { flex-shrink: 0; margin: 0; color: var(--gl-accent); font-size: 16px; font-weight: 700; }
+  #status { margin-inline-start: auto; color: var(--gl-muted); font-size: 11px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #status:empty { display: none; }
+
   .card {
     margin-bottom: 8px;
-    padding: 5px 8px;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    background: rgba(23, 32, 51, 0.86);
+    padding: 2px 8px;
+    border: 1px solid var(--gl-divider);
+    border-radius: var(--gl-panel-radius);
+    background: var(--gl-surface);
   }
+
   label {
     display: flex;
     justify-content: space-between;
     align-items: center;
     gap: 8px;
-    min-height: 30px;
-    margin: 0;
+    min-height: 31px;
   }
-  label + label { border-top: 1px solid var(--border); }
-  .control-label { color: #dbe3ef; font-weight: 600; }
-  input[type="checkbox"] {
-    appearance: none;
-    width: 34px;
-    height: 20px;
-    flex-shrink: 0;
-    margin: 0;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    background: #2a3548;
-    cursor: pointer;
-    transition: 160ms ease;
-  }
-  input[type="checkbox"]::after {
-    content: "";
-    display: block;
-    width: 14px;
-    height: 14px;
-    margin: 2px;
-    border-radius: 50%;
-    background: #cbd5e1;
-    transition: 160ms ease;
-  }
-  input[type="checkbox"]:checked {
-    border-color: var(--accent);
-    background: var(--accent);
-  }
-  input[type="checkbox"]:checked::after { transform: translateX(14px); background: white; }
+
+  label + label { border-top: 1px solid var(--gl-divider); }
+  .toggle-row { cursor: pointer; }
+  .toggle-row:hover, .toggle-row:focus-within { background: var(--gl-hover); }
+  input[type="checkbox"] { width: 17px; height: 17px; margin: 0 3px; flex-shrink: 0; }
+
   select {
     width: 128px;
     min-width: 0;
     max-width: 50%;
-    height: 28px;
-    padding: 0 8px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    color: var(--text);
-    background: #111827;
-    outline: none;
+    height: 25px;
+    padding: 0 5px;
   }
-  input[type="range"] {
-    width: 96px;
-    max-width: 100%;
-    accent-color: var(--accent);
+
+  input[type="range"] { width: 96px; max-width: 100%; }
+  .range-wrap { display: flex; align-items: center; gap: 6px; }
+  #fontValue {
+    min-width: 36px;
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: var(--gl-hover);
+    color: var(--gl-muted);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
   }
-  .range-wrap { display: flex; align-items: center; gap: 8px; }
-  #fontValue { min-width: 34px; color: var(--muted); font-size: 11px; text-align: right; }
-  select:focus { border-color: var(--accent-strong); }
   #found { width: 62%; max-width: 62%; }
+  select:disabled { background: var(--gl-background); color: var(--gl-muted); }
+
   .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   button.action {
-    height: 34px;
-    border: 1px solid var(--border);
-    border-radius: 9px;
-    color: var(--text);
-    background: var(--panel);
-    font-weight: 700;
+    min-height: 32px;
+    border: 1px solid var(--gl-outline);
+    border-radius: var(--gl-control-radius);
+    color: var(--gl-text);
+    background: var(--gl-surface);
+    font-weight: 550;
     cursor: pointer;
   }
-  button.action:hover { border-color: rgba(167, 139, 250, 0.48); background: var(--panel-hover); }
+
+  button.action:hover { background: var(--gl-hover); }
   button.action.primary {
-    border: 0;
-    background: linear-gradient(135deg, #7c3aed, #6366f1);
+    border-color: var(--gl-primary);
+    background: var(--gl-primary);
+    color: var(--gl-on-accent);
   }
-  button.action.primary:hover { filter: brightness(1.08); }
+  button.action.primary:hover { background: var(--gl-primary-hover); }
+
   @media (max-height: 350px) {
-    body { padding: 8px; }
-    .header { margin-bottom: 6px; }
-    .card { padding-block: 3px; margin-bottom: 6px; }
-    label { min-height: 27px; }
-    select { height: 25px; }
-    button.action { height: 30px; }
+    body { padding: 8px 10px; }
+    .header, .card { margin-bottom: 6px; }
+    label { min-height: 28px; }
+    select { height: 23px; }
+    button.action { min-height: 30px; }
   }
 </style>
 </head>
 <body>
   <header class="header">
-    <div class="logo">GL</div>
-    <div class="heading">
-      <h1>GLang</h1>
-      <div class="subtitle" id="status" role="status">Language learning overlay</div>
-    </div>
+    <img src="./icons/icon32.png" alt="">
+    <h1>GLang</h1>
+    <div id="status" role="status"></div>
   </header>
   <div class="card">
-    <label><span class="control-label">Enabled</span><input type="checkbox" id="enabled"></label>
-    <label><span class="control-label">Show original subtitle</span><input type="checkbox" id="showEnglish"></label>
-    <label><span class="control-label">Translate on pause</span><input type="checkbox" id="showTranslation"></label>
+    <label class="toggle-row"><span class="control-label">Enabled</span><input type="checkbox" id="enabled"></label>
+    <label class="toggle-row"><span class="control-label">Show original subtitle</span><input type="checkbox" id="showEnglish"></label>
+    <label class="toggle-row"><span class="control-label">Translate cue on pause or lookup</span><input type="checkbox" id="showTranslation"></label>
     <label>
       <span class="control-label">Subtitle language</span>
       <select id="source">

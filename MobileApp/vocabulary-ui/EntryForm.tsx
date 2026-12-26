@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-nativ
 import type { SavedWord } from "../vocabulary";
 import { languageName } from "../vocabularyConfig";
 import { formatTime } from "./source";
-import { colors, styles } from "./styles";
+import { useTheme } from "./styles";
 
 export type TermDraft = {
   word: string;
@@ -23,6 +23,7 @@ type Props = {
 };
 
 export function EntryForm({ entry, language, saving, onCancel, onSave }: Props) {
+  const { colors, styles } = useTheme();
   const [draft, setDraft] = useState<TermDraft>({
     word: entry?.word ?? "",
     translation: entry?.latestOccurrence?.translation ?? "",
