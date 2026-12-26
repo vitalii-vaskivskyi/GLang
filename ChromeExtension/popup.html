@@ -65,6 +65,11 @@
   #found { width: 62%; max-width: 62%; }
   select:disabled { background: var(--gl-background); color: var(--gl-muted); }
 
+  .shortcuts summary { padding: 5px 0; cursor: pointer; }
+  .shortcuts dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; margin: 0 0 6px; }
+  .shortcuts dd { margin: 0; }
+  .shortcuts kbd { font-size: 11px; }
+
   .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   button.action {
     min-height: 32px;
@@ -129,6 +134,14 @@
       </select>
     </label>
   </div>
+  <details class="card shortcuts">
+    <summary>Keyboard shortcuts</summary>
+    <dl>
+      <dt>Previous subtitle</dt><dd><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>J</kbd></dd>
+      <dt>Replay subtitle</dt><dd><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>K</kbd></dd>
+      <dt>Next subtitle</dt><dd><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>L</kbd></dd>
+    </dl>
+  </details>
   <div class="actions">
     <button class="action" id="saved">Vocabulary</button>
     <button class="action primary" id="load" title="Load a subtitle file or drag it onto the video">Load .srt / .vtt</button>

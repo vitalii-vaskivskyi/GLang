@@ -4,6 +4,8 @@ GLang helps you learn languages while watching videos in Chrome. It displays the
 
 Choose the subtitle and translation languages in the extension popup. GLang can detect available subtitle tracks or load a local `.srt` or `.vtt` file. Sign in to save words and phrases with their subtitle context, source page, and playback position. The Vocabulary page lets you search, filter, sort, and edit saved entries.
 
+With a timed subtitle track loaded, press **Alt+Shift+J** for the previous subtitle, **Alt+Shift+K** to replay the current subtitle, or **Alt+Shift+L** for the next subtitle on the video page. Between subtitles, replay starts the last line. Previous and next keep the player's current play or pause state.
+
 Translation uses MyMemory and English dictionary lookups use DictionaryAPI.dev. Both require an internet connection.
 
 ## Run the Chrome extension locally

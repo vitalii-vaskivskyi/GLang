@@ -1018,7 +1018,7 @@ interface YoutubeCaptions {
   }
 
 
-  function findCue(cues: SubtitleCue[], ms: number) {
+  function findLastStartedCue(cues: SubtitleCue[], ms: number) {
     let lo = 0,
       hi = cues.length - 1,
       ans = -1;
@@ -1029,7 +1029,42 @@ interface YoutubeCaptions {
         lo = mid + 1;
       } else hi = mid - 1;
     }
-    return ans >= 0 && ms < cues[ans].end ? ans : -1;
+    return ans;
+  }
+
+  function findCue(cues: SubtitleCue[], ms: number) {
+    const index = findLastStartedCue(cues, ms);
+    return index >= 0 && ms < cues[index].end ? index : -1;
+  }
+
+  function onSubtitleShortcut(event: KeyboardEvent) {
+    const video = primary;
+    const cues = activeCues;
+    if (!settings.enabled || !video?.isConnected || !cues?.length || video.readyState < 1) return;
+    if (event.defaultPrevented || event.isComposing || !event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey) return;
+
+    const key = event.code;
+    if (key !== "KeyJ" && key !== "KeyK" && key !== "KeyL") return;
+    if (document.designMode === "on" || event.composedPath().some((target) =>
+      target instanceof HTMLElement && (target.isContentEditable || target.matches("input, textarea, select, [role='textbox'], [role='searchbox'], [role='combobox']")))) return;
+
+    const ms = video.currentTime * 1000;
+    // A seek can land a fraction of a millisecond before the cue start.
+    const current = findLastStartedCue(cues, ms + 1);
+    let target = current;
+    if (key === "KeyL") target++;
+    if (key === "KeyJ" && current >= 0 && ms < cues[current].end) {
+      // Several cues can share a start time. Skip them to reach the previous line.
+      while (target >= 0 && cues[target].start === cues[current].start) target--;
+    }
+    const cue = cues[target];
+    if (!cue || cue.start < 0 || cue.start / 1000 >= video.duration) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.repeat) return;
+    video.currentTime = cue.start / 1000;
+    if (key === "KeyK" && video.paused) void video.play().catch(() => {});
   }
 
   function clearCueTranslation() {
@@ -1214,5 +1249,6 @@ interface YoutubeCaptions {
 
   setInterval(tick, 1000);
   setInterval(update, 100);
+  window.addEventListener("keydown", onSubtitleShortcut, true);
   document.addEventListener("yt-navigate-start", resetSources);
 })();
