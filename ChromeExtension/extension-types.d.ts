@@ -105,6 +105,7 @@ interface BackgroundMessages {
   firebaseLocalSignIn: [{ email: string; password: string; createAccount: boolean }, FirebaseUser];
   firebaseOAuthConfig: [unknown, { googleClientId?: string; useEmulators: boolean }];
   firebaseSignOut: [unknown, { signedOut: boolean }];
+  firebaseDeleteAccount: [{ uid: string }, { deleted: boolean }];
   firebaseSession: [unknown, { user: FirebaseUser | null }];
   findVocabularyExample: [VocabularyLocation, VocabularyMatch];
   saveVocabularyTerm: [VocabularyLocation & { translation: string; context: string; pageTitle: string }, VocabularyMatch];

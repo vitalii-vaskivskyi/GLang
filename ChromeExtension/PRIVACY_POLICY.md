@@ -28,7 +28,7 @@ GLang does not sell personal information and does not use this information for a
 
 ## Storage, access, and deletion
 
-Saved vocabulary is stored in the GLang Firebase project and is intended to be accessible only to the signed-in account that saved it. Users can view, edit, and delete vocabulary examples in the extension's Vocabulary page. Signing out clears the extension's active authentication session, but does not delete saved cloud vocabulary. The current extension does not provide an account-wide deletion control; contact the publisher using the support contact published with the Chrome Web Store listing to request account data deletion.
+Saved vocabulary is stored in the GLang Firebase project and is intended to be accessible only to the signed-in account that saved it. Users can view, edit, and delete vocabulary examples in the extension's Vocabulary page. Signing out clears the extension's active authentication session. To delete the GLang account and all vocabulary shared with the mobile app, sign in and open **Vocabulary → Account → Delete account**. A recent sign-in is required. A deletion record containing the account ID and an expiration time temporarily prevents older sessions from restoring deleted data. For help, use the support contact published with the Chrome Web Store listing.
 
 Extension preferences are held in Chrome storage sync. Removing the extension or changing Chrome sync settings manages those local/synced preferences through Chrome.
 

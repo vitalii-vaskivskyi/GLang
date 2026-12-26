@@ -1,5 +1,5 @@
 // Network work happens here so that page CORS rules don't get in the way.
-importScripts("firebase-config.js", "languages.js", "vocabulary-index.js");
+importScripts("firebase-config.js", "languages.js", "vocabulary-index.js", "account-deletion.js");
 
 interface FirebaseSignInData {
   idToken: string;
@@ -82,6 +82,7 @@ const pendingTranslations = new Map<string, Promise<string>>();
 const MYMEMORY_EMAIL = "grozerthebest@gmail.com";
 
 const FIREBASE_AUTH_KEY = "firebaseAuth";
+let accountDeletionPending = false;
 const VOCABULARY_TERMS = "vocabularyTerms";
 const VOCABULARY_KEYS = "vocabularyKeys";
 const VOCABULARY_EXAMPLES = "vocabularyExamples";
@@ -158,10 +159,34 @@ async function firebaseToken(forceRefresh = false) {
       await chrome.storage.session.remove(FIREBASE_AUTH_KEY);
       throw new Error(data.error?.message || "Firebase session expired. Sign in again.");
     }
+    const current = (await chrome.storage.session.get(FIREBASE_AUTH_KEY))[FIREBASE_AUTH_KEY] as FirebaseSession | undefined;
+    if (current?.uid !== auth.uid || data.user_id !== auth.uid) throw new Error("The signed-in Firebase account changed.");
     auth = { ...auth, idToken: data.id_token, refreshToken: data.refresh_token, uid: data.user_id, expiresAt: Date.now() + Number(data.expires_in || 3600) * 1000 };
     await chrome.storage.session.set({ [FIREBASE_AUTH_KEY]: auth });
   }
   return { config, auth };
+}
+
+async function firebaseDeleteAccount(uid: string) {
+  if (accountDeletionPending) throw new Error("Account deletion is already in progress.");
+  accountDeletionPending = true;
+  try {
+    const { config, auth } = await firebaseToken();
+    if (auth.uid !== uid) throw new Error("The signed-in account changed. Open the account deletion dialog again.");
+    const origin = config.useEmulators ? config.firestoreEmulatorUrl : "https://firestore.googleapis.com";
+    await deleteGlangAccount({
+      uid: auth.uid,
+      idToken: auth.idToken,
+      documentsUrl: origin + "/v1/projects/" + config.projectId + "/databases/(default)/documents",
+      deleteAccountUrl: identityToolkitUrl(config, "accounts:delete"),
+      request: (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(20000) }),
+    });
+    const current = (await chrome.storage.session.get(FIREBASE_AUTH_KEY))[FIREBASE_AUTH_KEY] as FirebaseSession | undefined;
+    if (current?.uid === auth.uid) await chrome.storage.session.remove(FIREBASE_AUTH_KEY);
+    return { deleted: true };
+  } finally {
+    accountDeletionPending = false;
+  }
 }
 
 async function firestoreRequest(
@@ -778,6 +803,13 @@ chrome.runtime.onMessage.addListener((msg: BackgroundRequest | (SubtitleReport &
     job = translate(msg.text, source, target).then((result) => ({ result }));
   }
   else if (msg.type === "termInfo") job = getTermInfo(msg.term).then((info) => ({ info }));
+  else if (msg.type === "firebaseDeleteAccount") {
+    if (sender.url?.split(/[?#]/, 1)[0] !== chrome.runtime.getURL("saved.html")) return;
+    job = firebaseDeleteAccount(msg.uid);
+  }
+  else if (accountDeletionPending && ["firebaseSignIn", "firebaseLocalSignIn", "firebaseSignOut"].includes(msg.type)) {
+    job = Promise.reject(new Error("Account deletion is in progress."));
+  }
   else if (msg.type === "firebaseSignIn") job = firebaseSignIn(msg.googleIdToken);
   else if (msg.type === "firebaseOAuthConfig") job = Promise.resolve({ googleClientId: FIREBASE_CONFIG.googleClientId, useEmulators: !!FIREBASE_CONFIG.useEmulators });
   else if (msg.type === "firebaseLocalSignIn") job = firebaseLocalSignIn(msg.email, msg.password, !!msg.createAccount);

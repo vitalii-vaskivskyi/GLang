@@ -1,13 +1,25 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useTheme, type Palette } from "./vocabulary-ui/styles";
 import { config } from "./vocabularyConfig";
 
 const supportEmail = "grozerthebest@gmail.com";
 
-export function PrivacyModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+export function PrivacyModal({ visible, onClose, onDeleteAccount }: { visible: boolean; onClose: () => void; onDeleteAccount?: () => void }) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
+  const [showDeletion, setShowDeletion] = useState(false);
+  useEffect(() => {
+    if (!visible) setShowDeletion(false);
+  }, [visible]);
+  function confirmDeletion() {
+    if (!onDeleteAccount) return;
+    Alert.alert(
+      "Delete your GLang account?",
+      "This permanently deletes your GLang account and all vocabulary shared by the Chrome extension and mobile app.",
+      [{ text: "Cancel", style: "cancel" }, { text: "Delete account", style: "destructive", onPress: onDeleteAccount }],
+    );
+  }
   function requestDeletion() {
     const subject = encodeURIComponent("GLang account deletion");
     void Linking.openURL(`mailto:${supportEmail}?subject=${subject}`).catch(() => {
@@ -40,12 +52,24 @@ export function PrivacyModal({ visible, onClose }: { visible: boolean; onClose: 
                 <Text style={styles.buttonText}>Read the full privacy policy</Text>
               </Pressable>
             ) : null}
-            <Text accessible accessibilityRole="header" style={styles.section}>Account deletion</Text>
-            <Text style={styles.paragraph}>To request deletion of your GLang account and saved vocabulary, email us from the address you use for GLang. The request covers vocabulary shared by the app and Chrome extension.</Text>
-            <Pressable accessibilityRole="button" onPress={requestDeletion} style={[styles.button, styles.action]}>
-              <Text style={styles.buttonText}>Request account deletion</Text>
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded: showDeletion }}
+              onPress={() => setShowDeletion(!showDeletion)} style={[styles.button, styles.action]}>
+              <Text style={styles.buttonText}>Account deletion {showDeletion ? "▴" : "▾"}</Text>
             </Pressable>
-            <Text selectable style={styles.paragraph}>{supportEmail}</Text>
+            {showDeletion ? (
+              <>
+                {onDeleteAccount ? (
+                  <Pressable accessibilityRole="button" onPress={confirmDeletion} style={[styles.button, styles.action, styles.destructive]}>
+                    <Text style={styles.destructiveText}>Delete account</Text>
+                  </Pressable>
+                ) : null}
+                <Text style={styles.paragraph}>For help deleting your GLang account and saved vocabulary, email us from the address you use for GLang.</Text>
+                <Pressable accessibilityRole="button" onPress={requestDeletion} style={[styles.button, styles.action]}>
+                  <Text style={styles.buttonText}>Request account deletion</Text>
+                </Pressable>
+                <Text selectable style={styles.paragraph}>{supportEmail}</Text>
+              </>
+            ) : null}
           </ScrollView>
         </View>
       </View>
@@ -59,9 +83,10 @@ const createStyles = (colors: Palette) => StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 16, gap: 12 },
   title: { flex: 1, fontSize: 22, fontWeight: "800", color: colors.ink },
   content: { flexShrink: 1 },
-  section: { fontSize: 17, fontWeight: "700", color: colors.ink, marginBottom: 8 },
   paragraph: { color: colors.muted, fontSize: 14, lineHeight: 21, marginBottom: 12 },
   button: { minHeight: 44, justifyContent: "center", paddingHorizontal: 13, borderRadius: 10, backgroundColor: colors.accentSoft },
   buttonText: { color: colors.accent, fontWeight: "700" },
+  destructive: { backgroundColor: colors.redSoft },
+  destructiveText: { color: colors.red, fontWeight: "700" },
   action: { alignSelf: "flex-start", marginBottom: 10 },
 });

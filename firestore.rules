@@ -6,6 +6,33 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == userId;
     }
 
+    function deletingAccount(userId) {
+      let marker = /databases/$(database)/documents/accountDeletions/$(userId);
+      return exists(marker) && get(marker).data.expiresAt > request.time;
+    }
+
+    function canWriteVocabulary(userId) {
+      return isOwner(userId) && !deletingAccount(userId);
+    }
+
+    match /accountDeletions/{userId} {
+      allow create, update: if isOwner(userId)
+        && timestamp.value(request.auth.token.auth_time * 1000) > request.time - duration.value(5, 'm')
+        && hasFields(request.resource.data, ['expiresAt'])
+        && request.resource.data.expiresAt > request.time + duration.value(2, 'h')
+        && request.resource.data.expiresAt < request.time + duration.value(4, 'h');
+    }
+
+    match /users/{userId} {
+      allow delete: if isOwner(userId) && deletingAccount(userId);
+    }
+
+    match /users/{userId}/{collection}/{documentId} {
+      allow delete: if isOwner(userId) && deletingAccount(userId) &&
+        collection in ['vocabulary', 'vocabularyTerms', 'vocabularyKeys', 'vocabularyExamples',
+          'vocabularyIndex', 'vocabularyPageTitles', 'vocabularyIndexJobs'];
+    }
+
     function hasFields(data, fields) {
       return data.keys().hasAll(fields) && data.keys().hasOnly(fields);
     }
@@ -65,42 +92,43 @@ service cloud.firestore {
     }
 
     match /users/{userId}/vocabulary/{entryId} {
-      allow read, write: if isOwner(userId);
+      allow read: if isOwner(userId);
+      allow write: if canWriteVocabulary(userId);
     }
 
     match /users/{userId}/vocabularyTerms/{entryId} {
       allow read: if isOwner(userId);
-      allow create: if isOwner(userId) && validTerm(userId, entryId, request.resource.data)
+      allow create: if canWriteVocabulary(userId) && validTerm(userId, entryId, request.resource.data)
         && request.resource.data.createdAt == request.time;
-      allow update: if isOwner(userId) && validTerm(userId, entryId, request.resource.data)
+      allow update: if canWriteVocabulary(userId) && validTerm(userId, entryId, request.resource.data)
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.sourceLanguage == resource.data.sourceLanguage
         && (request.resource.data.lookupKey == resource.data.lookupKey
           || !existsAfter(vocabularyKey(userId, resource.data.lookupKey)));
-      allow delete: if isOwner(userId) && !existsAfter(vocabularyKey(userId, resource.data.lookupKey))
+      allow delete: if canWriteVocabulary(userId) && !existsAfter(vocabularyKey(userId, resource.data.lookupKey))
         && indexesVocabularyChange(userId, entryId);
     }
 
     match /users/{userId}/vocabularyKeys/{lookupKey} {
       allow read: if isOwner(userId);
-      allow create: if isOwner(userId) && hasFields(request.resource.data, ['entryId'])
+      allow create: if canWriteVocabulary(userId) && hasFields(request.resource.data, ['entryId'])
         && validId(request.resource.data.entryId)
         && getAfter(vocabularyTerm(userId, request.resource.data.entryId)).data.lookupKey == lookupKey;
-      allow delete: if isOwner(userId) && (
+      allow delete: if canWriteVocabulary(userId) && (
         !existsAfter(vocabularyTerm(userId, resource.data.entryId))
         || getAfter(vocabularyTerm(userId, resource.data.entryId)).data.lookupKey != lookupKey);
     }
 
     match /users/{userId}/vocabularyExamples/{exampleId} {
       allow read: if isOwner(userId);
-      allow create: if isOwner(userId) && validExample(exampleId, request.resource.data)
+      allow create: if canWriteVocabulary(userId) && validExample(exampleId, request.resource.data)
         && request.resource.data.savedAt == request.time
         && getAfter(vocabularyTerm(userId, request.resource.data.entryId)).data.updatedAt == request.time;
-      allow update: if isOwner(userId) && validExample(exampleId, request.resource.data)
+      allow update: if canWriteVocabulary(userId) && validExample(exampleId, request.resource.data)
         && request.resource.data.entryId == resource.data.entryId
         && request.resource.data.savedAt == resource.data.savedAt
         && getAfter(vocabularyTerm(userId, resource.data.entryId)).data.updatedAt == request.time;
-      allow delete: if isOwner(userId) && (
+      allow delete: if canWriteVocabulary(userId) && (
         !existsAfter(vocabularyTerm(userId, resource.data.entryId))
         || getAfter(vocabularyTerm(userId, resource.data.entryId)).data.updatedAt == request.time);
     }
@@ -120,13 +148,15 @@ service cloud.firestore {
     }
 
     match /users/{userId}/vocabularyIndex/{indexId} {
-      allow read, delete: if isOwner(userId);
-      allow create, update: if isOwner(userId) && validIndexRow(userId, indexId, request.resource.data);
+      allow read: if isOwner(userId);
+      allow delete: if canWriteVocabulary(userId);
+      allow create, update: if canWriteVocabulary(userId) && validIndexRow(userId, indexId, request.resource.data);
     }
 
     match /users/{userId}/vocabularyPageTitles/{titleId} {
-      allow read, delete: if isOwner(userId);
-      allow create, update: if isOwner(userId) && validIndexKey(titleId)
+      allow read: if isOwner(userId);
+      allow delete: if canWriteVocabulary(userId);
+      allow create, update: if canWriteVocabulary(userId) && validIndexKey(titleId)
         && hasFields(request.resource.data, ['sourceLanguage', 'sortTitle', 'pageTitle', 'entryCount'])
         && validLanguage(request.resource.data.sourceLanguage)
         && boundedText(request.resource.data.pageTitle, 300) && request.resource.data.pageTitle.trim().size() > 0
@@ -135,8 +165,9 @@ service cloud.firestore {
     }
 
     match /users/{userId}/vocabularyIndexJobs/{entryId} {
-      allow read, delete: if isOwner(userId);
-      allow create, update: if isOwner(userId) && validId(entryId)
+      allow read: if isOwner(userId);
+      allow delete: if canWriteVocabulary(userId);
+      allow create, update: if canWriteVocabulary(userId) && validId(entryId)
         && hasFields(request.resource.data, ['updatedAt'])
         && request.resource.data.updatedAt == request.time;
     }

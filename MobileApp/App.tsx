@@ -3,6 +3,7 @@ import { StatusBar } from "expo-status-bar";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Image,
   Keyboard,
   KeyboardAvoidingView,
@@ -105,6 +106,19 @@ function AppContent() {
 
   const googleAvailable = !expoGo && (Platform.OS === "android" || Platform.OS === "ios");
 
+  function deleteAccount() {
+    if (!account || busy) return;
+    setShowPrivacy(false);
+    void accountAction(async () => {
+      await auth.deleteAccount(account.uid);
+      if (account.provider === "google" && googleAvailable) {
+        await prepareGoogle().then(({ GoogleSignin }) => GoogleSignin.signOut()).catch(() => undefined);
+      }
+      Alert.alert("Account deleted", "Your GLang account and saved vocabulary were deleted.");
+    });
+  }
+
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar style="auto" />
@@ -113,7 +127,7 @@ function AppContent() {
           <Image source={require("./assets/icon.png")} style={styles.brandIcon} accessible={false} />
           <Text style={styles.brand}>GLang</Text>
         </View>
-        <Pressable accessibilityRole="button" onPress={() => setShowPrivacy(true)} style={styles.button}>
+        <Pressable accessibilityRole="button" disabled={busy} onPress={() => setShowPrivacy(true)} style={styles.button}>
           <Text style={styles.buttonText}>Privacy and account</Text>
         </Pressable>
       </View>
@@ -123,6 +137,7 @@ function AppContent() {
         <>
           <View style={styles.accountBar}>
             <Text style={styles.label} numberOfLines={1}>{account.email || "Signed in"}</Text>
+            {busy ? <ActivityIndicator color={colors.accent} accessibilityLabel="Updating your account" /> : null}
             <Pressable accessibilityRole="button" disabled={busy} style={styles.button} onPress={signOut}>
               <Text style={styles.buttonText}>Sign out</Text>
             </Pressable>
@@ -165,7 +180,7 @@ function AppContent() {
           </ScrollView>
         </KeyboardAvoidingView>
       )}
-      <PrivacyModal visible={showPrivacy} onClose={() => setShowPrivacy(false)} />
+      <PrivacyModal visible={showPrivacy} onClose={() => setShowPrivacy(false)} onDeleteAccount={account ? deleteAccount : undefined} />
     </SafeAreaView>
   );
 }

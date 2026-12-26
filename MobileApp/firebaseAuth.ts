@@ -1,6 +1,7 @@
 import * as SecureStore from "expo-secure-store";
 import { authOrigin, config, tokenOrigin } from "./vocabularyConfig";
 import { fetchWithTimeout } from "./vocabulary";
+import { deleteGlangAccount } from "./account-deletion";
 
 export type Account = { uid: string; email: string; provider: "google" | "test" };
 type Session = Account & { idToken: string; refreshToken: string; expiresAt: number };
@@ -53,6 +54,22 @@ export class FirebaseAuth {
       this.session = previous;
       throw error;
     }
+  }
+
+  async deleteAccount(uid: string) {
+    const epoch = this.epoch;
+    const session = await this.token();
+    this.checkEpoch(epoch);
+    if (session.uid !== uid) throw new Error("The signed-in account changed. Open the account deletion dialog again.");
+    await deleteGlangAccount(uid, session.idToken);
+
+    // Do not restore a deleted session if secure storage cleanup fails.
+    if (this.epoch !== epoch) return;
+    this.epoch++;
+    this.session = null;
+    this.refresh = null;
+    this.onAccount(null);
+    await this.persist(() => SecureStore.deleteItemAsync(this.storageKey));
   }
 
   async authorize<T>(request: (token: string, uid: string) => Promise<T>) {

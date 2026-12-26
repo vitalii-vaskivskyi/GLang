@@ -18,6 +18,12 @@
   h1 { margin: 0; font-size: 28px; font-weight: 700; letter-spacing: -.035em; }
   .account { display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--gl-muted); font-size: 12px; }
   #accountEmail { overflow-wrap: anywhere; }
+  .account-menu { position: relative; }
+  .account-menu summary { display: grid; place-items: center; width: 34px; height: 32px; list-style: none; border: 1px solid var(--gl-outline); border-radius: var(--gl-control-radius); background: var(--gl-surface); color: var(--gl-text); cursor: pointer; }
+  .account-menu summary::-webkit-details-marker { display: none; }
+  .account-menu summary:hover, .account-menu[open] summary { background: var(--gl-hover); }
+  .account-menu-actions { position: absolute; z-index: 1; inset-inline-end: 0; display: grid; gap: 4px; min-width: max-content; margin-block-start: 4px; padding: 5px; border: 1px solid var(--gl-divider); border-radius: var(--gl-control-radius); background: var(--gl-surface); box-shadow: 0 4px 14px var(--gl-shadow); }
+  .account-menu-actions button { text-align: start; border-color: transparent; }
   .auth-hidden { display: none !important; }
 
   .auth-panel { max-width: 420px; margin: 32px auto; padding: 20px; border: 1px solid var(--gl-divider); border-radius: var(--gl-panel-radius); background: var(--gl-surface); }
@@ -83,8 +89,9 @@
     background: var(--gl-background);
   }
   #editEntryName { margin: 0; color: var(--gl-muted); overflow-wrap: anywhere; }
-  #editError { margin: 0; color: var(--gl-danger); overflow-wrap: anywhere; }
-  #editError:empty { display: none; }
+  #editError, #deleteAccountError { margin: 0; color: var(--gl-danger); overflow-wrap: anywhere; }
+  #editError:empty, #deleteAccountError:empty, #deleteAccountStatus:empty { display: none; }
+  #deleteAccountDescription, #deleteAccountStatus { margin: 0; overflow-wrap: anywhere; }
   #msg { margin: 10px 0; padding: 8px 10px; border-radius: 5px; color: var(--gl-danger); background: var(--gl-danger-soft); }
   #msg:empty { display: none; }
 
@@ -106,10 +113,25 @@
         <img src="./icons/icon48.png" alt="">
         <h1><span class="brand-name">GLang</span> Vocabulary</h1>
       </div>
-      <div class="account"><span id="accountEmail"></span><button id="signOut" type="button" class="auth-hidden">Sign out</button></div>
+      <div class="account">
+        <span id="accountEmail"></span>
+        <details id="accountMenu" class="account-menu auth-hidden">
+          <summary aria-label="Account" title="Account">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+              <circle cx="8" cy="5" r="2.5"/>
+              <path d="M2.5 13.5v-.75a4 4 0 0 1 4-4h3a4 4 0 0 1 4 4v.75"/>
+            </svg>
+          </summary>
+          <div class="account-menu-actions">
+            <button id="signOut" type="button">Sign out</button>
+            <button id="deleteAccount" type="button" class="delete-btn">Delete account</button>
+          </div>
+        </details>
+      </div>
     </div>
     <section id="authPanel" class="auth-panel auth-hidden">
       <h2>Sign in to your vocabulary</h2>
+      <p id="accountDeleted" role="status" hidden>Your GLang account and saved vocabulary were deleted.</p>
       <p>Your vocabulary and subtitle examples are stored in your private Firebase account.</p>
       <button id="signIn" type="button">Continue with Google</button>
       <form id="localAuthForm" class="local-auth-form auth-hidden">
@@ -157,6 +179,18 @@
     </div>
     </div>
   </main>
+  <dialog id="deleteAccountDialog" aria-labelledby="deleteAccountTitle" aria-describedby="deleteAccountDescription">
+    <form class="edit-form" id="deleteAccountForm">
+      <h2 id="deleteAccountTitle">Delete your GLang account?</h2>
+      <p id="deleteAccountDescription"></p>
+      <p id="deleteAccountStatus" role="status"></p>
+      <p id="deleteAccountError" role="alert"></p>
+      <div class="action-buttons">
+        <button id="cancelAccountDeletion" type="button" autofocus>Cancel</button>
+        <button id="confirmAccountDeletion" class="delete-btn" type="submit">Delete account</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="editDialog" aria-labelledby="editTitle">
     <form class="edit-form" id="editForm">
       <h2 id="editTitle">Edit vocabulary entry</h2>

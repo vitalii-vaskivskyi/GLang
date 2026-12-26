@@ -48,6 +48,19 @@ Wait for the composite indexes to finish building in the Firebase console before
 extension. Vocabulary reads, writes, and deletes count against the project's Spark quota.
 [Firestore free quota](https://firebase.google.com/docs/firestore/quotas)
 
+### Account deletion
+
+Deploy the current Firestore rules before distributing builds with **Delete account**.
+Both clients use the signed-in user's credentials and require a recent sign-in. They
+block concurrent writes, remove the account's legacy and indexed vocabulary, then
+delete the Firebase Authentication user. An interrupted deletion can be retried.
+
+The `accountDeletions` collection holds the account ID and an expiry time to block
+writes with older tokens. Expired records no longer affect access. Project
+administrators can remove expired records as part of routine maintenance. Projects
+with billing can optionally configure [Firestore TTL](https://firebase.google.com/docs/firestore/ttl)
+on `accountDeletions.expiresAt` to prune these records automatically.
+
 Google's OAuth consent configuration and Firebase's Google provider must use compatible client
 configuration. The values in `ChromeExtension/firebase-config.ts` are public client identifiers and are visible in
 the installed extension. Do not put a service account key or other privileged credential there.

@@ -44,16 +44,32 @@ const accountEmail = document.getElementById("accountEmail")!;
 const authMsg = document.getElementById("authMsg")!;
 const signInButton = document.querySelector<HTMLButtonElement>("button#signIn")!;
 const signOutButton = document.querySelector<HTMLButtonElement>("button#signOut")!;
+const accountMenu = document.querySelector<HTMLDetailsElement>("#accountMenu")!;
+const deleteAccountButton = document.querySelector<HTMLButtonElement>("#deleteAccount")!;
+const deleteAccountDialog = document.querySelector<HTMLDialogElement>("#deleteAccountDialog")!;
+const deleteAccountForm = document.querySelector<HTMLFormElement>("#deleteAccountForm")!;
+const deleteAccountDescription = document.getElementById("deleteAccountDescription")!;
+const deleteAccountStatus = document.getElementById("deleteAccountStatus")!;
+const deleteAccountError = document.getElementById("deleteAccountError")!;
+const accountDeleted = document.getElementById("accountDeleted")!;
+const cancelAccountDeletion = document.querySelector<HTMLButtonElement>("#cancelAccountDeletion")!;
+const confirmAccountDeletion = document.querySelector<HTMLButtonElement>("#confirmAccountDeletion")!;
+let deletionUid = "";
 const localAuthForm = document.getElementById("localAuthForm")!;
 const localEmail = document.querySelector<HTMLInputElement>("input#localEmail")!;
 const localPassword = document.querySelector<HTMLInputElement>("input#localPassword")!;
 const localSignInButton = document.querySelector<HTMLButtonElement>("button#localSignIn")!;
 const localCreateButton = document.querySelector<HTMLButtonElement>("button#localCreateAccount")!;
 let useFirebaseEmulators = false;
-const requestedLanguage = new URLSearchParams(location.search).get("sourceLanguage");
+const initialParams = new URLSearchParams(location.search);
+const requestedLanguage = initialParams.get("sourceLanguage");
 if (isVocabularyLanguage(requestedLanguage)) selectedLanguage = requestedLanguage;
 populateLanguageSelect(languageFilter, selectedLanguage);
 selectedLanguage = languageFilter.value;
+const requestedSort = initialParams.get("sort");
+if (requestedSort && Array.from(sortOrder.options).some((option) => option.value === requestedSort)) {
+  sortOrder.value = requestedSort;
+}
 
 function bg<K extends keyof BackgroundMessages>(message: { type: K } & BackgroundRequest<K>) {
   return new Promise<BackgroundSuccess<K>>((resolve, reject) => chrome.runtime.sendMessage(message, (response) => {
@@ -308,12 +324,27 @@ async function load() {
   nextPage.disabled = true;
   count.textContent = "Loading…";
   msg.textContent = "";
+  let requestedPage = page;
+  let loadedPage = Math.min(requestedPage, pageCursors.length);
   let result;
   try {
-    result = await bg({ type: "listVocabulary", params: {
-      search: search.value, sourceLanguage: selectedLanguage, pageTitle: selectedPageTitle,
-      sort, direction, cursor: pageCursors[page - 1],
-    } });
+    while (true) {
+      result = await bg({ type: "listVocabulary", params: {
+        search: search.value, sourceLanguage: selectedLanguage, pageTitle: selectedPageTitle,
+        sort, direction, cursor: pageCursors[loadedPage - 1],
+      } });
+      if (version !== loadVersion) return;
+      if (!result.items.length && !result.nextCursor && loadedPage > 1) {
+        loadedPage -= 1;
+        requestedPage = loadedPage;
+        pageCursors.length = loadedPage;
+        continue;
+      }
+      if (loadedPage === requestedPage || !result.nextCursor) break;
+      // Rebuild missing cursors when opening a URL for a later page.
+      pageCursors[loadedPage] = result.nextCursor;
+      loadedPage += 1;
+    }
   } catch (e) {
     if (version !== loadVersion) return;
     rows.textContent = "";
@@ -322,13 +353,9 @@ async function load() {
     previousPage.disabled = page <= 1;
     return;
   }
-  if (version !== loadVersion) return;
   const { items: list } = result;
-  if (!list.length && !result.nextCursor && page > 1) {
-    page -= 1;
-    await load();
-    return;
-  }
+  page = loadedPage;
+  updateVocabularyUrl({ page: String(page) });
   nextCursor = result.nextCursor;
   count.textContent = list.length ? list.length + " on this page" : "No matching vocabulary";
   pageLabel.textContent = "Page " + page;
@@ -397,20 +424,21 @@ async function load() {
   }
 }
 
-function resetPaging() {
+function resetPaging(requestedPage = 1) {
   loadVersion += 1;
-  page = 1;
+  page = requestedPage;
   pageCursors = [null];
   nextCursor = null;
   previousPage.disabled = true;
   nextPage.disabled = true;
 }
 
-function resetPageTitles() {
+function resetPageTitles(pageTitle = "") {
   pageTitlesVersion += 1;
   pageTitlesCursor = null;
-  selectedPageTitle = "";
+  selectedPageTitle = pageTitle;
   pageTitleFilter.replaceChildren(new Option("All page titles", ""));
+  if (pageTitle) pageTitleFilter.add(new Option(pageTitle, pageTitle, false, true));
 }
 
 async function loadPageTitles() {
@@ -424,7 +452,12 @@ async function loadPageTitles() {
     if (version !== pageTitlesVersion) return;
     pageTitlesCursor = result.nextCursor;
     pageTitleAction.remove();
-    for (const title of result.items) pageTitleFilter.add(new Option(title, title));
+    const listedTitles = new Set(Array.from(pageTitleFilter.options, (option) => option.value));
+    for (const title of result.items) {
+      if (listedTitles.has(title)) continue;
+      pageTitleFilter.add(new Option(title, title));
+      listedTitles.add(title);
+    }
     if (pageTitlesCursor) {
       pageTitleAction.text = "Load more page titles…";
       pageTitleAction.disabled = false;
@@ -438,15 +471,24 @@ async function loadPageTitles() {
 }
 
 let timer: number | undefined;
+function updateVocabularyUrl(changes: Record<string, string>) {
+  const url = new URL(location.href);
+  for (const [name, value] of Object.entries(changes)) {
+    if (value) url.searchParams.set(name, value);
+    else if (url.searchParams.has(name)) url.searchParams.delete(name);
+  }
+  if (url.href !== location.href) history.replaceState(history.state, "", url);
+}
+
 languageFilter.addEventListener("change", () => {
   selectedLanguage = languageFilter.value;
   resetPageTitles();
+  updateVocabularyUrl({ sourceLanguage: selectedLanguage, pageTitle: "", page: "1" });
   resetPaging();
   loadPageTitles();
   load();
 });
-const initialSearch = new URLSearchParams(location.search).get("search") ||
-  new URLSearchParams(location.search).get("term");
+const initialSearch = initialParams.get("search") || initialParams.get("term");
 if (initialSearch) {
   search.value = initialSearch;
 }
@@ -455,7 +497,10 @@ function scheduleFilter() {
   clearTimeout(timer);
   timer = window.setTimeout(load, 250);
 }
-search.addEventListener("input", scheduleFilter);
+search.addEventListener("input", () => {
+  updateVocabularyUrl({ search: search.value.trim(), term: "", page: "1" });
+  scheduleFilter();
+});
 pageTitleFilter.addEventListener("change", () => {
   if (pageTitleFilter.selectedOptions[0] === pageTitleAction) {
     pageTitleFilter.value = selectedPageTitle;
@@ -463,21 +508,29 @@ pageTitleFilter.addEventListener("change", () => {
     return;
   }
   selectedPageTitle = pageTitleFilter.value;
+  updateVocabularyUrl({ pageTitle: selectedPageTitle, page: "1" });
   resetPaging();
   load();
 });
 sortOrder.addEventListener("change", () => {
+  updateVocabularyUrl({ sort: sortOrder.value, page: "1" });
   resetPaging();
   load();
 });
-previousPage.addEventListener("click", () => { if (page > 1) { page -= 1; load(); } });
+function goToPage(newPage: number) {
+  page = newPage;
+  updateVocabularyUrl({ page: String(page) });
+  void load();
+}
+
+previousPage.addEventListener("click", () => { if (page > 1) goToPage(page - 1); });
 nextPage.addEventListener("click", () => {
   if (!nextCursor) return;
   pageCursors[page] = nextCursor;
-  page += 1;
-  load();
+  goToPage(page + 1);
 });
 async function showAccount() {
+  accountDeleted.hidden = true;
   let user;
   try {
     const config = await bg({ type: "firebaseOAuthConfig" });
@@ -490,15 +543,19 @@ async function showAccount() {
     resetPageTitles();
     authPanel.classList.remove("auth-hidden");
     libraryContent.classList.add("auth-hidden");
+    accountMenu.classList.add("auth-hidden");
     authMsg.textContent = error instanceof Error ? error.message : "Could not check your Firebase session.";
     return;
   }
   currentUser = user;
-  resetPageTitles();
-  resetPaging();
+  const params = new URLSearchParams(location.search);
+  resetPageTitles(params.get("pageTitle") || "");
+  const requestedPage = Number(params.get("page"));
+  resetPaging(Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1);
   authPanel.classList.toggle("auth-hidden", !!user);
   libraryContent.classList.toggle("auth-hidden", !user);
-  signOutButton.classList.toggle("auth-hidden", !user);
+  accountMenu.open = false;
+  accountMenu.classList.toggle("auth-hidden", !user);
   accountEmail.textContent = user?.email || "";
   authMsg.textContent = "";
   if (user) await Promise.all([load(), loadPageTitles()]);
@@ -557,5 +614,47 @@ signOutButton.addEventListener("click", async () => {
   rows.textContent = "";
   count.textContent = "";
   await showAccount();
+});
+deleteAccountButton.addEventListener("click", () => {
+  if (!currentUser) return;
+  deletionUid = currentUser.uid;
+  deleteAccountError.textContent = "";
+  deleteAccountDescription.textContent = (currentUser.email ? currentUser.email + " — " : "") +
+    "This permanently deletes your GLang account and all vocabulary shared by the Chrome extension and mobile app.";
+  accountMenu.open = false;
+  accountMenu.querySelector("summary")?.focus();
+  deleteAccountDialog.showModal();
+});
+document.addEventListener("click", (event) => {
+  if (event.target instanceof Node && !accountMenu.contains(event.target)) accountMenu.open = false;
+});
+accountMenu.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !accountMenu.open) return;
+  accountMenu.open = false;
+  accountMenu.querySelector("summary")?.focus();
+});
+cancelAccountDeletion.addEventListener("click", () => deleteAccountDialog.close());
+deleteAccountDialog.addEventListener("cancel", (event) => {
+  if (confirmAccountDeletion.disabled) event.preventDefault();
+});
+deleteAccountForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (confirmAccountDeletion.disabled || !deletionUid) return;
+  cancelAccountDeletion.disabled = confirmAccountDeletion.disabled = true;
+  deleteAccountError.textContent = "";
+  deleteAccountStatus.textContent = "Deleting your account and saved vocabulary…";
+  try {
+    await bg({ type: "firebaseDeleteAccount", uid: deletionUid });
+    deleteAccountDialog.close();
+    currentUser = null;
+    rows.textContent = count.textContent = "";
+    await showAccount();
+    accountDeleted.hidden = false;
+  } catch (error) {
+    deleteAccountError.textContent = error instanceof Error ? error.message : "Could not delete the account.";
+  } finally {
+    deleteAccountStatus.textContent = "";
+    cancelAccountDeletion.disabled = confirmAccountDeletion.disabled = false;
+  }
 });
 showAccount();
