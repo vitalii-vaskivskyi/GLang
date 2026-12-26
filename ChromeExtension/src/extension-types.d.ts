@@ -110,7 +110,10 @@ interface TranscriptCueContext {
   pageTitle: string;
 }
 
+type SubtitleNavigation = "previous-subtitle" | "replay-subtitle" | "next-subtitle";
+
 type FrameMessage =
+  | { type: "navigateSubtitle"; action: SubtitleNavigation }
   | { type: "loadSubs"; text: string; name: string }
   | { type: "pickSub"; id: string | null }
   | { type: "getTranscript"; knownTrackId?: string }

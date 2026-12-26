@@ -21,6 +21,24 @@
     "default_title": "GLang"
   },
   "side_panel": { "default_path": "transcript.html" },
+  "commands": {
+    "open-transcript": {
+      "suggested_key": { "default": "Alt+Shift+Up" },
+      "description": "Toggle the GLang transcript side panel"
+    },
+    "previous-subtitle": {
+      "suggested_key": { "default": "Alt+Shift+Left" },
+      "description": "Jump to the previous subtitle"
+    },
+    "replay-subtitle": {
+      "suggested_key": { "default": "Alt+Shift+Down" },
+      "description": "Replay the current subtitle"
+    },
+    "next-subtitle": {
+      "suggested_key": { "default": "Alt+Shift+Right" },
+      "description": "Jump to the next subtitle"
+    }
+  },
   "content_scripts": [
     {
       "matches": ["<all_urls>"],

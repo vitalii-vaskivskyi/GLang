@@ -1,5 +1,5 @@
 // Network work happens here so that page CORS rules don't get in the way.
-importScripts("firebase-config.js", "languages.js", "vocabulary-index.js", "account-deletion.js");
+importScripts("firebase-config.js", "languages.js", "vocabulary-index.js", "account-deletion.js", "transcript-panel.js");
 
 interface FirebaseSignInData {
   idToken: string;
@@ -781,6 +781,47 @@ async function queryVocabulary(params: VocabularyQuery): Promise<VocabularyPage>
   ] : null;
   return { items, nextCursor };
 }
+
+if (canToggleTranscript) {
+  chrome.sidePanel.onOpened.addListener(({ windowId }) => {
+    void chrome.storage.session.set({ [transcriptPanelKey(windowId)]: true });
+  });
+  chrome.sidePanel.onClosed.addListener(({ windowId }) => {
+    void chrome.storage.session.remove(transcriptPanelKey(windowId));
+  });
+  chrome.windows.onRemoved.addListener((windowId) => {
+    void chrome.storage.session.remove(transcriptPanelKey(windowId));
+  });
+}
+
+async function navigateTabSubtitle(tabId: number, action: SubtitleNavigation) {
+  const message: FrameMessage = { type: "navigateSubtitle", action };
+  const send = (frameId: number) => chrome.tabs.sendMessage(tabId, message, { frameId }).then((handled) => handled === true, () => false);
+  if (await send(0)) return;
+
+  const reports = await chrome.storage.session.get(null);
+  const frames = new Set<number>();
+  for (const [key, report] of Object.entries(reports)) {
+    if (!key.startsWith(`subs:${tabId}:`)) continue;
+    const frameId = (report as FrameSubtitles).frameId;
+    if (frameId) frames.add(frameId);
+  }
+  for (const frameId of frames) {
+    if (await send(frameId)) return;
+  }
+}
+
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command === "open-transcript" && tab?.windowId !== undefined && typeof chrome.sidePanel?.open === "function") {
+    void toggleTranscriptPanel(tab.windowId).catch((error) => {
+      console.warn("Could not toggle the transcript side panel", error);
+    });
+  } else if (tab?.id !== undefined && (command === "previous-subtitle" || command === "replay-subtitle" || command === "next-subtitle")) {
+    void navigateTabSubtitle(tab.id, command).catch((error) => {
+      console.warn("Could not navigate subtitles", error);
+    });
+  }
+});
 
 chrome.runtime.onMessage.addListener((msg: BackgroundRequest | (SubtitleReport & { type: "subsReport" }) | null, sender, sendResponse) => {
   if (!msg) return;

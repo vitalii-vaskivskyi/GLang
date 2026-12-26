@@ -555,6 +555,7 @@ interface YoutubeCaptions {
     else if (msg.type === "getTranscript") sendResponse(getTranscript(msg.knownTrackId));
     else if (msg.type === "getTranscriptCue") sendResponse(getTranscriptCue(msg.trackId, msg.index));
     else if (msg.type === "seekTranscript") sendResponse(seekTranscript(msg.trackId, msg.index));
+    else if (msg.type === "navigateSubtitle") sendResponse(navigateSubtitle(msg.action));
   });
 
   // Drag & drop a .srt/.vtt file onto the video
@@ -1086,34 +1087,32 @@ interface YoutubeCaptions {
     return true;
   }
 
-  function onSubtitleShortcut(event: KeyboardEvent) {
+  function navigateSubtitle(action: SubtitleNavigation) {
+    const focused = document.activeElement;
+    if (document.hasFocus() && (document.designMode === "on" ||
+        (focused instanceof HTMLElement && (focused.isContentEditable ||
+          focused.matches("input, textarea, select, [role='textbox'], [role='searchbox'], [role='combobox']"))))) return true;
+
+    refreshActiveCues();
     const video = primary;
     const cues = activeCues;
-    if (!settings.enabled || !video?.isConnected || !cues?.length || video.readyState < 1) return;
-    if (event.defaultPrevented || event.isComposing || !event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey) return;
-
-    const key = event.code;
-    if (key !== "KeyJ" && key !== "KeyK" && key !== "KeyL") return;
-    if (document.designMode === "on" || event.composedPath().some((target) =>
-      target instanceof HTMLElement && (target.isContentEditable || target.matches("input, textarea, select, [role='textbox'], [role='searchbox'], [role='combobox']")))) return;
+    if (!settings.enabled || !video?.isConnected || !cues?.length || video.readyState < 1) return false;
 
     const ms = video.currentTime * 1000;
     // A seek can land a fraction of a millisecond before the cue start.
     const current = findLastStartedCue(cues, ms + 1);
     let target = current;
-    if (key === "KeyL") target++;
-    if (key === "KeyJ" && current >= 0 && ms < cues[current].end) {
+    if (action === "next-subtitle") target++;
+    if (action === "previous-subtitle" && current >= 0 && ms < cues[current].end) {
       // Several cues can share a start time. Skip them to reach the previous line.
       while (target >= 0 && cues[target].start === cues[current].start) target--;
     }
     const cue = cues[target];
-    if (!cue || cue.start < 0 || cue.start / 1000 >= video.duration) return;
+    if (!cue || cue.start < 0 || cue.start / 1000 >= video.duration) return true;
 
-    event.preventDefault();
-    event.stopPropagation();
-    if (event.repeat) return;
     video.currentTime = cue.start / 1000;
-    if (key === "KeyK" && video.paused) void video.play().catch(() => {});
+    if (action === "replay-subtitle" && video.paused) void video.play().catch(() => {});
+    return true;
   }
 
   function clearCueTranslation() {
@@ -1316,6 +1315,5 @@ interface YoutubeCaptions {
   document.addEventListener("fullscreenchange", () => {
     if (primary?.isConnected) placeOverlay(primary);
   });
-  window.addEventListener("keydown", onSubtitleShortcut, true);
   document.addEventListener("yt-navigate-start", resetSources);
 })();

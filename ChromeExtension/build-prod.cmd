@@ -24,7 +24,7 @@ if errorlevel 1 exit /b 1
 if not exist "%OUTPUT_DIR%\" mkdir "%OUTPUT_DIR%"
 if not exist "%OUTPUT_DIR%\" goto :failed
 
-tar -a -c -f "%STAGED_ZIP%" -C "%SOURCE%" icons theme.css content.css manifest.json popup.html saved.html transcript.html -C "%~dp0." FIREBASE.md -C "%COMPILED%" account-deletion.js background.js content.js firebase-config.js inject.js phrase-selection.js popup.js saved.js transcript.js vocabulary-index.js -C "%~dp0.." firestore.rules languages.js
+tar -a -c -f "%STAGED_ZIP%" -C "%SOURCE%" icons theme.css content.css manifest.json popup.html saved.html transcript.html -C "%~dp0." FIREBASE.md -C "%COMPILED%" account-deletion.js background.js content.js firebase-config.js inject.js phrase-selection.js popup.js saved.js transcript-panel.js transcript.js vocabulary-index.js -C "%~dp0.." firestore.rules languages.js
 if errorlevel 1 goto :failed
 
 move /Y "%STAGED_ZIP%" "%OUTPUT%" >nul

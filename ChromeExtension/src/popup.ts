@@ -70,10 +70,20 @@ const subtitleSource = document.querySelector<HTMLSelectElement>("#found")!;
 const transcriptButton = document.querySelector<HTMLButtonElement>("#transcript")!;
 let transcriptWindowId: number | undefined;
 
+function setTranscriptButtonLabel(isOpen: boolean) {
+  transcriptButton.textContent = isOpen ? "Close transcript" : "Open transcript";
+}
+
+chrome.storage.session.onChanged.addListener((changes) => {
+  if (!canToggleTranscript || transcriptWindowId === undefined) return;
+  const change = changes[transcriptPanelKey(transcriptWindowId)];
+  if (change) setTranscriptButtonLabel(change.newValue === true);
+});
+
 transcriptButton.addEventListener("click", () => {
   if (transcriptWindowId === undefined) return;
-  void chrome.sidePanel.open({ windowId: transcriptWindowId }).catch(() => {
-    loadStatus.textContent = "Could not open the transcript";
+  void toggleTranscriptPanel(transcriptWindowId).catch(() => {
+    loadStatus.textContent = "Could not toggle the transcript";
     loadStatus.title = loadStatus.textContent;
   });
 });
@@ -89,6 +99,9 @@ async function showFound() {
   const tabId = tab?.id;
   if (tabId === undefined) return;
   const all = await chrome.storage.session.get(null);
+  if (canToggleTranscript && transcriptWindowId !== undefined) {
+    setTranscriptButtonLabel(all[transcriptPanelKey(transcriptWindowId)] === true);
+  }
   const frames = Object.entries(all)
     .filter(([k]) => k.startsWith("subs:" + tabId + ":"))
     .map(([, v]) => v as FrameSubtitles)

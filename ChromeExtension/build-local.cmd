@@ -18,7 +18,7 @@ robocopy "%SOURCE%" "%OUTPUT%" /E /XF *.ts
 set "ROBOCOPY_RESULT=%ERRORLEVEL%"
 if %ROBOCOPY_RESULT% GEQ 8 exit /b %ROBOCOPY_RESULT%
 
-robocopy "%COMPILED%" "%OUTPUT%" account-deletion.js background.js content.js inject.js phrase-selection.js popup.js saved.js transcript.js vocabulary-index.js
+robocopy "%COMPILED%" "%OUTPUT%" account-deletion.js background.js content.js inject.js phrase-selection.js popup.js saved.js transcript-panel.js transcript.js vocabulary-index.js
 set "ROBOCOPY_RESULT=%ERRORLEVEL%"
 if %ROBOCOPY_RESULT% GEQ 8 exit /b %ROBOCOPY_RESULT%
 
