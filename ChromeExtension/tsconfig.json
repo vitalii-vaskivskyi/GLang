@@ -9,8 +9,8 @@
     "alwaysStrict": false,
     "ignoreDeprecations": "6.0",
     "noEmitOnError": true,
-    "rootDir": ".",
+    "rootDir": "src",
     "outDir": "dist"
   },
-  "include": ["*.ts"]
+  "include": ["src/**/*.ts"]
 }

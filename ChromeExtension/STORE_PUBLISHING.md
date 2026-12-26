@@ -39,11 +39,11 @@ Draft listing text and privacy disclosures for the Chrome Web Store Developer Da
 
 ## Assets and package checklist
 
-- Store icon: use `icons/icon128.png` (128 × 128).
+- Store icon: use `src/icons/icon128.png` (128 × 128).
 - Screenshots: prepare at least one, up to five, at 1280 × 800 or 640 × 400. Show the real overlay on a video, a word definition card, the popup settings, and the vocabulary page. Use product UI only and avoid implying endorsement by video platforms.
 - Small promotional tile: optional, 440 × 280. Marquee image: optional, 1400 × 560.
 - From the repository root, install the build dependencies with `npm ci --prefix ChromeExtension`.
-- Run `ChromeExtension\build-prod.cmd` and upload the generated `glang.zip`.
+- Run `ChromeExtension\build-prod.cmd` and upload the generated `ChromeExtension/build/prod/glang-<version>.zip`.
 - Confirm the uploaded package version, permissions, and behavior match these claims.
 
 ## Release blockers to resolve

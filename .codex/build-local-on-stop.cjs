@@ -6,7 +6,7 @@ const path = require("node:path");
 readFileSync(0);
 
 const root = path.resolve(__dirname, "..");
-const outputDirectory = path.join(root, "ChromeExtension", "local-build");
+const outputDirectory = path.join(root, "ChromeExtension", "build", "local");
 const stamp = path.join(outputDirectory, ".codex-build-inputs");
 
 function readIfPresent(file) {
@@ -26,7 +26,7 @@ function extensionFingerprint() {
   const files = [...new Set(listed.split("\0"))].filter(Boolean).sort();
   const hash = createHash("sha256");
   for (const file of files) {
-    if (/^ChromeExtension\/(?:node_modules\/|dist\/|local-build\/|[^/]+\.zip$)/i.test(file)) continue;
+    if (/^ChromeExtension\/(?:node_modules\/|dist\/|build\/|[^/]+\.zip$)/i.test(file)) continue;
     const contents = readIfPresent(path.join(root, file));
     if (contents === null) continue;
     hash.update(JSON.stringify([file, contents.length]));

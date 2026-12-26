@@ -35,7 +35,6 @@ node_modules/
 dist/
 build/
 coverage/
-/ChromeExtension/local-build/
 /MobileApp/android/
 /MobileApp/ios/
 /MobileApp/credentials.json

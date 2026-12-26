@@ -22,7 +22,7 @@ npm ci --prefix ChromeExtension
 .\ChromeExtension\build-local.cmd
 ```
 
-In Chrome, open `chrome://extensions`, enable **Developer mode**, and choose **Load unpacked**. Select `ChromeExtension/local-build`. Open **Vocabulary** to create a local test account. After rebuilding, reload the unpacked extension and refresh the video page.
+In Chrome, open `chrome://extensions`, enable **Developer mode**, and choose **Load unpacked**. Select `ChromeExtension/build/local`. Open **Vocabulary** to create a local test account. After rebuilding, reload the unpacked extension and refresh the video page.
 
 ## Build the extension for release
 
@@ -31,7 +31,7 @@ npm ci --prefix ChromeExtension
 .\ChromeExtension\build-prod.cmd
 ```
 
-The script writes `ChromeExtension/glang.zip` using the production Firebase configuration. The extension version is set in the [Chrome manifest](ChromeExtension/manifest.json). For release instructions, see the [Firebase setup guide](ChromeExtension/FIREBASE.md) and [Chrome Web Store listing draft](ChromeExtension/STORE_PUBLISHING.md).
+The script writes `ChromeExtension/build/prod/glang-<version>.zip` using the production Firebase configuration. The extension version is set in the [Chrome manifest](ChromeExtension/src/manifest.json). For release instructions, see the [Firebase setup guide](ChromeExtension/FIREBASE.md) and [Chrome Web Store listing draft](ChromeExtension/STORE_PUBLISHING.md).
 
 ## Mobile app
 

@@ -43,13 +43,13 @@ ChromeExtension\build-local.cmd
 ```
 
 In Chrome, open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and
-select `ChromeExtension/local-build`. This build has an emulator-only configuration and a local
-email/password test-account form. The production extension and `glang.zip` keep their normal Firebase
+select `ChromeExtension/build/local`. This build has an emulator-only configuration and a local
+email/password test-account form. The production extension and its ZIP package keep their normal Firebase
 configuration. Each build compiles its Firebase configuration from the corresponding TypeScript
-file in `ChromeExtension`.
+file in `ChromeExtension/src`.
 
 To regenerate the production package, run `ChromeExtension\build-prod.cmd` from the repository root.
-It writes `ChromeExtension\glang.zip` and excludes the local emulator config and build.
+It writes `ChromeExtension\build\prod\glang-<version>.zip` and excludes the local emulator config and build.
 
 For Google sign-in tests, find the local build's extension ID on `chrome://extensions` and add
 `https://<local-extension-id>.chromiumapp.org/` as an authorized redirect URI on its Google OAuth
