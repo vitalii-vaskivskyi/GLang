@@ -31,7 +31,7 @@ npm ci --prefix ChromeExtension
 .\ChromeExtension\build-prod.cmd
 ```
 
-The script writes `ChromeExtension/build/prod/glang-<version>.zip` using the production Firebase configuration. The extension version is set in the [Chrome manifest](ChromeExtension/src/manifest.json). For release instructions, see the [Firebase setup guide](ChromeExtension/FIREBASE.md) and [Chrome Web Store listing draft](ChromeExtension/STORE_PUBLISHING.md).
+The script writes `ChromeExtension/build/prod/glang-chrome-<version>.zip` using the production Firebase configuration. The extension version is set in the [Chrome manifest](ChromeExtension/src/manifest.json). For release instructions, see the [Firebase setup guide](ChromeExtension/FIREBASE.md) and [Chrome Web Store listing draft](ChromeExtension/STORE_PUBLISHING.md).
 
 ## Mobile app
 

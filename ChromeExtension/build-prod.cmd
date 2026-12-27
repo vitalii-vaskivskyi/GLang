@@ -16,7 +16,7 @@ if not defined VERSION (
   echo Could not read the version from manifest.json.
   exit /b 1
 )
-set "OUTPUT=%OUTPUT_DIR%\glang-%VERSION%.zip"
+set "OUTPUT=%OUTPUT_DIR%\glang-chrome-%VERSION%.zip"
 
 call npm.cmd --prefix "%~dp0." run build
 if errorlevel 1 exit /b 1

@@ -23,7 +23,7 @@ and page title may be empty and have limits of 1,000 and 300 characters respecti
 5. Set the project ID, Web API key, and Google OAuth client ID in `ChromeExtension/src/firebase-config.ts`.
    From the repository root, run `npm ci --prefix ChromeExtension` to install the build dependencies,
    then run `ChromeExtension\build-prod.cmd` to rebuild
-   `ChromeExtension/glang.zip`. For unpacked testing, extract the ZIP and use **Load unpacked** on
+   `ChromeExtension/build/prod/glang-chrome-<version>.zip`. For unpacked testing, extract the ZIP and use **Load unpacked** on
    the extracted folder. Open **Vocabulary** and choose **Continue with Google**.
 6. Deploy the Firestore rules and indexes before distributing the extension build.
 
