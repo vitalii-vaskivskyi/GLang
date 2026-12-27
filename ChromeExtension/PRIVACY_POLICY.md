@@ -1,18 +1,19 @@
 # GLang Privacy Policy
 
-**Last updated: December 7, 2026**
+**Last updated: December 27, 2026**
 
 GLang is a Chrome extension for learning languages from video subtitles. This policy explains what the extension processes, where it is sent, and how the features use it. It applies to the GLang Chrome extension.
 
 ## Information processed
 
-- **Subtitle translations:** GLang reads subtitles for the overlay. With cue translation enabled, pausing the video or opening a word or phrase lookup sends the current cue and selected languages to MyMemory. A lookup also sends the selected word or phrase for translation.
-- **Word lookups:** When the user requests a lookup, the selected English word is sent to DictionaryAPI.dev for available definitions and pronunciation.
+- **Subtitle tracks:** GLang reads subtitles from detected tracks or a subtitle file you choose to display the overlay and searchable transcript. It may fetch subtitle files from the video site or its subtitle provider. Chrome session storage holds temporary track information, such as track labels and the active track, during the browser session.
+- **Subtitle translations:** When cue translation is enabled, pausing the video or opening a lookup can send the current subtitle and selected languages to MyMemory. Looking up a word or phrase sends the selected text and languages for translation.
+- **Word lookups:** GLang sends a selected English word to DictionaryAPI.dev for definitions and pronunciation. If you play a pronunciation recording, GLang requests the audio from the host listed in the dictionary result.
 - **Personal vocabulary:** When the user chooses to save a term while signed in, GLang saves the term, language, translation, subtitle example, source page title and URL, video position, and save time to Firebase Cloud Firestore. The signed-in Firebase account identifier associates the entry with that user's vocabulary.
-- **Sign-in information:** When the user chooses Google sign-in, Google and Firebase Authentication process the sign-in flow. GLang receives the account email and authentication tokens needed to access that user's vocabulary. Tokens are held in Chrome session storage for the active browser session.
-- **Preferences:** GLang stores selected settings with Chrome storage sync, which may synchronize them through the user's Chrome account according to Chrome's sync settings.
+- **Sign-in information:** When the user chooses Google sign-in, Google and Firebase Authentication process the sign-in flow. GLang receives your account email, Firebase account ID, and the authentication tokens needed to access your vocabulary. Tokens are held in Chrome session storage for the active browser session.
+- **Preferences:** GLang stores settings such as language and subtitle display preferences with Chrome storage sync. Chrome may sync them through your Chrome account. The transcript’s Follow playback setting is stored locally in Chrome.
 
-GLang does not send a browsing-history feed or general page contents to its operators. It reads subtitle data to provide the overlay. Dictionary lookups send the selected English word to DictionaryAPI.dev. Vocabulary and source details are saved to Firebase only when the user chooses to save a term while signed in.
+GLang saves source page titles, links, and video positions in Firebase when you save a vocabulary example while signed in. GLang does not collect a general browsing history.
 
 ## Service providers and sharing
 
@@ -28,13 +29,17 @@ GLang does not sell personal information and does not use this information for a
 
 ## Storage, access, and deletion
 
-Saved vocabulary is stored in the GLang Firebase project and is intended to be accessible only to the signed-in account that saved it. Users can view, edit, and delete vocabulary examples in the extension's Vocabulary page. Signing out clears the extension's active authentication session. To delete the GLang account and all vocabulary shared with the mobile app, sign in and open **Vocabulary → Account → Delete account**. A recent sign-in is required. A deletion record containing the account ID and an expiration time temporarily prevents older sessions from restoring deleted data. For help, use the support contact published with the Chrome Web Store listing.
+Saved vocabulary is stored in the GLang Firebase project and is intended to be accessible only to the signed-in account that saved it. Users can view, edit, and delete vocabulary examples in the extension's Vocabulary page. Signing out clears the extension's active authentication session.
 
-Extension preferences are held in Chrome storage sync. Removing the extension or changing Chrome sync settings manages those local/synced preferences through Chrome.
+## Delete your GLang account
+
+To delete your GLang account and saved vocabulary, sign in and open **Vocabulary → Account → Delete account**. A recent sign-in is required. If the process is interrupted, sign in and try again.
+
+A deletion record containing your account ID and an expiration time blocks older sessions from restoring deleted vocabulary until the record expires. If you cannot access the extension, [request account deletion by email](mailto:grozerthebest@gmail.com?subject=GLang%20account%20deletion) from the address you use for GLang.
 
 ## Security and policy
 
-GLang uses HTTPS for its production network requests and Firebase authentication for account-scoped vocabulary access. The use of information received from Google APIs will adhere to the Chrome Web Store User Data Policy, including the Limited Use requirements.
+GLang connects to Firebase, MyMemory, and DictionaryAPI.dev over HTTPS. Firebase authentication and Firestore rules restrict access to vocabulary by account. The use of information received from Google APIs will adhere to the Chrome Web Store User Data Policy, including the Limited Use requirements.
 
 ## Contact
 

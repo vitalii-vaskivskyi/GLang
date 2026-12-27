@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Translate video subtitles, look up words, and save vocabulary with GLang for Chrome.">
+  <meta name="description" content="Translate video subtitles, search transcripts, and save vocabulary with GLang for Chrome.">
   <title>GLang for Chrome</title>
   <link rel="icon" href="./ChromeExtension/src/icons/icon32.png">
   <link rel="stylesheet" href="./site.css">
@@ -26,7 +26,7 @@
       <section class="hero" aria-labelledby="hero-title">
         <div>
           <h1 id="hero-title">Learn a language with video subtitles</h1>
-          <p class="hero-copy">GLang is a Chrome extension for translating subtitles, looking up words, and saving vocabulary while you watch.</p>
+          <p class="hero-copy">Translate subtitles, search the transcript, and save words and phrases while you watch.</p>
           <div class="hero-actions">
             <a class="store-link" aria-label="Add to Chrome from the Chrome Web Store" href="https://chromewebstore.google.com/detail/glang/bhdjcppcngpjodjpdhgggbbciocbcdep">
               <img src="./chrome-icon.svg" alt="" width="32" height="32">
@@ -55,23 +55,30 @@
         <div class="feature-grid">
           <article class="feature">
             <h3>Subtitle translation</h3>
-            <p>Read the original subtitles during playback. Pause the video or open a lookup to see the translation.</p>
+            <p>Read subtitles during playback. Enable cue translation to see a translation when you pause or open a lookup. Choose an available track or load an SRT or WebVTT file.</p>
           </article>
           <article class="feature">
             <h3>Word and phrase lookup</h3>
             <p>Hover over a word or select a phrase to translate it. English words can also show definitions and pronunciation when available.</p>
           </article>
           <article class="feature">
+            <h3>Searchable transcript</h3>
+            <p>Open the transcript in Chrome’s side panel to search subtitles and jump to a line by clicking its timestamp. Use shortcuts to move between cues or replay the current one.</p>
+          </article>
+          <article class="feature">
             <h3>Saved vocabulary</h3>
-            <p>Save words and phrases with subtitle examples and video positions in your GLang account.</p>
+            <p>Sign in with Google to save words and phrases with subtitle examples and links back to their video timestamps. Search, edit, or delete saved examples in Vocabulary.</p>
           </article>
         </div>
       </section>
 
       <aside class="privacy-note" aria-labelledby="privacy-heading">
         <h2 id="privacy-heading">Privacy</h2>
-        <p>GLang sends MyMemory the text you request to translate and GLang’s support email. Dictionary lookups send the selected English word to DictionaryAPI.dev. Vocabulary and source details are saved to Firebase only when you choose to save a word while signed in.</p>
-        <a href="./ChromeExtension/privacy-policy.html">See how data is used</a>
+        <p>GLang uses MyMemory for translation and DictionaryAPI.dev for English word lookups. Sign in with Google to save vocabulary and its source details in Firebase.</p>
+        <div class="privacy-links">
+          <a href="./ChromeExtension/privacy-policy.html">Read the privacy policy</a>
+          <a href="./ChromeExtension/privacy-policy.html#account-deletion">Delete your account</a>
+        </div>
       </aside>
     </main>
 
