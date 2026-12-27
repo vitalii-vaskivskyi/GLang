@@ -7,7 +7,6 @@
   --gl-divider: light-dark(#e0e3e7, #43464a);
   --gl-accent: light-dark(#13796f, #79dacc);
   --gl-primary: #13796f;
-  --gl-primary-hover: #0e655c;
   --gl-accent-soft: light-dark(#e1f4ef, #203d3a);
   --gl-shadow: light-dark(#1d403b14, #0004);
   background: var(--gl-background);
@@ -79,22 +78,80 @@ p { margin: 0; }
 }
 
 .hero-copy { max-width: 46ch; margin-top: 18px; color: var(--gl-muted); font-size: 17px; }
-.hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 22px; }
-.button {
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  margin-top: 26px;
+}
+
+.store-link {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  padding: 8px 16px;
-  border-radius: 9px;
+  gap: 12px;
+  min-height: 60px;
+  padding: 10px 18px 10px 14px;
+  border: 1px solid transparent;
+  border-radius: 14px;
   background: var(--gl-primary);
   color: #fff;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 650;
   text-decoration: none;
+  white-space: nowrap;
+  box-shadow: 0 3px 8px var(--gl-shadow);
 }
-.button:hover { background: var(--gl-primary-hover); }
-.soon { margin-top: 14px; color: var(--gl-muted); font-size: 13px; }
+
+.store-link img { display: block; flex-shrink: 0; }
+.store-link-arrow {
+  position: relative;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-inline-start: 10px;
+}
+
+.store-link-arrow::before,
+.store-link-arrow::after {
+  position: absolute;
+  content: "";
+}
+
+.store-link-arrow::before {
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-top: 2px solid currentColor;
+  border-right: 2px solid currentColor;
+  border-radius: 0 1px 0 0;
+}
+
+.store-link-arrow::after {
+  bottom: 3px;
+  left: 3px;
+  width: 12px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  transform: rotate(-45deg);
+  transform-origin: left center;
+}
+
+.store-link:hover { background: color-mix(in srgb, var(--gl-primary), black 16%); }
+.store-link:focus-visible { outline-offset: 4px; }
+
+.hero-actions > a:not(.store-link) {
+  color: var(--gl-muted);
+  font-size: 14px;
+  text-decoration-color: var(--gl-divider);
+}
+
+.hero-actions > a:not(.store-link):hover {
+  color: var(--gl-accent);
+  text-decoration-color: currentColor;
+}
 
 .sample {
   min-width: 0;

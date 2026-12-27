@@ -4,6 +4,8 @@ Use this guide to prepare the store listing, complete Privacy practices, and sub
 
 ## Store listing
 
+[Published GLang listing](https://chromewebstore.google.com/detail/glang/bhdjcppcngpjodjpdhgggbbciocbcdep)
+
 - **Name:** GLang
 - **Category:** Education
 - **Language:** English

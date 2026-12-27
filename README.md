@@ -1,5 +1,7 @@
 # GLang
 
+[Install GLang from the Chrome Web Store](https://chromewebstore.google.com/detail/glang/bhdjcppcngpjodjpdhgggbbciocbcdep)
+
 GLang helps you learn languages while watching videos in Chrome. It displays the original subtitles during playback and translates the current cue when you pause or open a lookup. Hover over a word to look it up, or drag across words in a subtitle and release to translate the phrase. English lookups can also show definitions and pronunciation.
 
 Choose the subtitle and translation languages in the extension popup. GLang can detect available subtitle tracks or load a local `.srt` or `.vtt` file. Sign in to save words and phrases with their subtitle context, source page, and playback position. The Vocabulary page lets you search, filter, sort, and edit saved entries.
